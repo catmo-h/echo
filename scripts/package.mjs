@@ -17,6 +17,8 @@ const args=process.argv.slice(2),value=(name,fallback)=>{
  return args[index+1];
 };
 const zipOnly=args.includes('--zip-only');
+const mediaOnDemand=args.includes('--media-on-demand');
+if(mediaOnDemand&&!zipOnly)throw new Error('--media-on-demand requires --zip-only');
 const outputs=path.resolve(value('--output-dir',path.join(workspace,'outputs')));
 const pkg=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
 if(process.platform!=='darwin'||process.arch!=='arm64')throw new Error('This package target requires Apple silicon macOS.');
@@ -75,7 +77,7 @@ await mkdir(work,{recursive:true});await mkdir(outputs,{recursive:true});
 const stage=await mkdtemp('/private/tmp/tingju-package-');
 try{
  for(const file of [nativeBinary,backendFile,path.join(frontendDir,'index.html')])await access(file);
- const sourceManifest=await readMediaManifest(path.join(root,'.media')),standaloneNode=await selectNode();
+ const standaloneNode=await selectNode();
  const app=path.join(stage,'Echo.app'),contents=path.join(app,'Contents'),resources=path.join(contents,'Resources'),media=path.join(resources,'media');
  await mkdir(path.join(contents,'MacOS'),{recursive:true});await mkdir(resources,{recursive:true});
  await cp(nativeBinary,path.join(contents,'MacOS','Tingju'));await chmod(path.join(contents,'MacOS','Tingju'),0o755);
@@ -86,24 +88,50 @@ try{
  let hasIcon=true;
  try{await cp(path.join(root,'native','AppIcon.icns'),path.join(resources,'AppIcon.icns'));}
  catch(error){if(error.code!=='ENOENT')throw error;hasIcon=false;console.warn('native/AppIcon.icns is missing; the app will use the default system icon. Run node scripts/build-icon.mjs first.');}
- await copyMediaBundle(path.join(root,'.media'),media);
- await cp(path.join(root,'scripts','transcribe-local.py'),path.join(media,sourceManifest.worker));
- await cp(path.join(root,'scripts','media-runtime.py'),path.join(media,'media-runtime.py'));
- if(!/^[A-Za-z0-9_./-]+$/.test(sourceManifest.python))throw new Error('Unexpected Python path in media manifest');
- await writeFile(path.join(media,sourceManifest.ytDlp),`#!/bin/sh\nMEDIA_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$MEDIA_DIR/${sourceManifest.python}" -I -B -m yt_dlp "$@"\n`);
- await chmod(path.join(media,sourceManifest.ytDlp),0o755);
+ if(mediaOnDemand){
+  const setup=path.join(resources,'media-setup');
+  await mkdir(setup);
+  for(const file of ['setup-media.mjs','transcribe-local.py','media-runtime.py']){
+   await cp(path.join(root,'scripts',file),path.join(setup,file));
+  }
+  const notices=path.join(resources,'licenses');
+  await mkdir(notices);
+  await cp(path.join(root,'LICENSE'),path.join(notices,'Echo.txt'));
+  await cp(path.resolve(standaloneNode,'../..','LICENSE'),path.join(notices,'Node.js.txt'));
+  for(const name of ['react','react-dom','scheduler','lucide-react','undici']){
+   await cp(path.join(root,'node_modules',name,'LICENSE'),path.join(notices,name+'.txt'));
+  }
+ }else{
+  const sourceManifest=await readMediaManifest(path.join(root,'.media'));
+  await copyMediaBundle(path.join(root,'.media'),media);
+  await cp(path.join(root,'scripts','transcribe-local.py'),path.join(media,sourceManifest.worker));
+  await cp(path.join(root,'scripts','media-runtime.py'),path.join(media,'media-runtime.py'));
+  if(!/^[A-Za-z0-9_./-]+$/.test(sourceManifest.python))throw new Error('Unexpected Python path in media manifest');
+  await writeFile(path.join(media,sourceManifest.ytDlp),`#!/bin/sh\nMEDIA_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$MEDIA_DIR/${sourceManifest.python}" -I -B -m yt_dlp "$@"\n`);
+  await chmod(path.join(media,sourceManifest.ytDlp),0o755);
+ }
  const nativeHeaders=await run('/usr/bin/otool',['-l',nativeBinary]);
  const minimumOS=value('--minimum-os',nativeHeaders.match(/cmd LC_BUILD_VERSION[\s\S]*?minos (\S+)/)?.[1]||'13.0');
  const plist={CFBundleDevelopmentRegion:'zh_CN',CFBundleLocalizations:['zh_CN','en'],CFBundleExecutable:'Tingju',CFBundleIdentifier:'online.tingju.desktop',CFBundleInfoDictionaryVersion:'6.0',CFBundleName:'Echo',CFBundleDisplayName:'Echo',CFBundlePackageType:'APPL',CFBundleShortVersionString:pkg.version,CFBundleVersion:pkg.version,LSMinimumSystemVersion:minimumOS,NSHighResolutionCapable:true,NSMicrophoneUsageDescription:'用于录制你的英语跟读，并与视频原声对比。仅在点击开始录音后启用麦克风。',NSAppTransportSecurity:{NSAllowsLocalNetworking:true},...(hasIcon?{CFBundleIconFile:'AppIcon'}:{})};
  const plistFile=path.join(contents,'Info.plist');await writeFile(plistFile,JSON.stringify(plist));await run('/usr/bin/plutil',['-convert','xml1',plistFile]);
  const entitlements=path.join(stage,'node-entitlements.plist');
  await writeFile(entitlements,'<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/></dict></plist>');
- await inspectTree(path.join(resources,'frontend'),{appCode:true});await inspectTree(media);
- const signedBinaries=await signNative(app,entitlements),verification=await verifyBundle(app,{relocate:!args.includes('--no-relocate')});
+ await inspectTree(path.join(resources,'frontend'),{appCode:true});
+ if(!mediaOnDemand)await inspectTree(media);
+ const signedBinaries=await signNative(app,entitlements),verification=await verifyBundle(app,{mediaOnDemand,relocate:!args.includes('--no-relocate')});
  // Archive the clean, signed staging app before it ever enters a FileProvider
  // location. A failed extraction/strict verification must leave outputs intact.
  const zipName=`Echo-macOS-arm64-${pkg.version}.zip`,stagedZip=path.join(stage,zipName);
- await run('/usr/bin/ditto',['-c','-k','--norsrc','--keepParent',app,stagedZip],{timeout:300000});
+ if(mediaOnDemand){
+  const delivery=path.join(stage,'download');
+  await mkdir(delivery);
+  await rename(app,path.join(delivery,'Echo.app'));
+  const setupCommand=path.join(delivery,'安装媒体工具.command');
+  await cp(path.join(root,'scripts','install-media.command'),setupCommand);
+  await chmod(setupCommand,0o755);
+  await cp(path.join(root,'scripts','MACOS_DOWNLOAD.txt'),path.join(delivery,'请先阅读.txt'));
+  await run('/usr/bin/ditto',['-c','-k','--norsrc',delivery,stagedZip],{timeout:300000});
+ }else await run('/usr/bin/ditto',['-c','-k','--norsrc','--keepParent',app,stagedZip],{timeout:300000});
  const extracted=path.join(stage,'archive-check');await mkdir(extracted);
  await run('/usr/bin/ditto',['-x','-k',stagedZip,extracted],{timeout:300000});
  await run('/usr/bin/codesign',['--verify','--deep','--strict',path.join(extracted,'Echo.app')],{timeout:180000});
@@ -129,6 +157,8 @@ try{
  const verified=verification.signatureVerified&&(zipOnly||finalLocationSignatureVerified===true);
  const report={...verification,app:target,deliveryMode:zipOnly?'zip-only':'app-and-zip',signedBinaries,stagingSignatureVerified:verification.signatureVerified,signatureVerified:verified,verified,finalLocationSignatureApplicable:!zipOnly,finalLocationSignatureVerified,...(finalLocationSignatureError?{finalLocationSignatureError}:{}),archiveSignatureVerified:true,archiveCreatedFrom:'clean temporary staging app',zip:path.basename(zip),sha256:archiveSha256,signing:signingDescription,signingMode,appleNotarized:false};
  await writeFile(path.join(outputs,'打包验证.json'),JSON.stringify(report,null,2)+'\n');
+ if(!mediaOnDemand){
+ const sourceManifest=await readMediaManifest(path.join(root,'.media'));
  let acceptance='尚未附上完整功能验收记录；打包检查不能证明 17 项功能已经逐项完成。',evidence;
  try{evidence=JSON.parse(await readFile(path.resolve(value('--acceptance-report',path.join(root,'work','acceptance-evidence.json'))),'utf8'));await writeFile(path.join(outputs,'功能验收记录.json'),JSON.stringify(evidence,null,2)+'\n');acceptance='请查看同目录「功能验收记录.json」。其中未验证或失败的项目仍需完成。';}catch{}
  const latestSuite=[...(evidence?.testRuns||[])].reverse().find(item=>/\bnpm test\b/.test(item.command||'')&&Number.isInteger(item.passed));
@@ -175,6 +205,7 @@ ${captionlessSummary}${nativeSummary}本包为测试版，自动检查不能代�
 本次打包检查覆盖包内文件、密钥模式扫描、暂存应用与 ZIP 解压后的严格代码签名检查、${mediaSummary}，以及已下载语音模型离线加载。${locationSummary}${acceptance}
 真实 YouTube、Bilibili 与腾讯视频播放仍需网络连接及可访问的视频来源。原视频片段未下载到收藏；来源无法访问时，文字收藏仍保留。
 `);
+ }
  console.log(JSON.stringify({app:target,zip,report:path.join(outputs,'打包验证.json'),verified,archiveVerified:true,signingMode},null,2));
  if(!verified)process.exitCode=1;
 }catch(error){console.error(`Packaging stopped: ${error.message}`);process.exitCode=1;}

@@ -6,9 +6,13 @@ Echo 是面向中文用户的 macOS 精听软件，支持 YouTube、Bilibili 与
 
 在软件内选择平台后浏览或搜索，选定视频后查看中英字幕。普通观看时，点击句子会从句首重听原声，并继续后续内容。单词与短语查询、单句或片段循环、收藏、字幕修正、听写、跟读录音和收藏复习均有独立入口。Bilibili 不同分 P 使用独立学习记录。
 
+## 下载 macOS 版
+
+从 [GitHub Releases](https://github.com/catmo-h/echo/releases/latest) 下载应用 ZIP。适用于 Apple 芯片及 macOS 14 或更新版本。解压后将 Echo.app 拖入「应用程序」。首次使用自动字幕、音频识别或 Chrome 会话导入前，双击压缩包里的「安装媒体工具.command」，完成后重新打开 Echo。
+
 ## 0.3.12 视频获取组件
 
-Echo 内置 [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) 和 [yt-dlp-ejs 0.9.0](https://github.com/yt-dlp/ejs/releases/tag/0.9.0)。安装这个版本即可使用新的下载器。
+Echo 的媒体工具包含 [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.12) 和 [yt-dlp-ejs 0.9.0](https://github.com/yt-dlp/ejs/releases/tag/0.9.0)。安装媒体工具后即可使用新的下载器。
 
 启动时 Echo 在后台向 PyPI 查询 yt-dlp 的正式版本。查询只请求公开的版本信息，不附带视频链接、登录会话或模型密钥。成功结果会缓存 24 小时。检查失败时，已有版本仍可使用。
 
@@ -87,10 +91,10 @@ Echo 将课程、收藏、录音和字幕修正存放在本机，默认路径为
 npm test
 node scripts/test-native.mjs
 node scripts/check-frontend.mjs
-npm run package -- --zip-only --output-dir ./outputs
+npm run package -- --media-on-demand --zip-only --output-dir ./outputs
 ~~~
 
-界面测试依赖本机 Chrome，可用 TINGJU_CHROME_PATH 指定可执行文件。打包需要 Apple 芯片版的独立 Node 运行时和便携媒体环境。构建和打包默认使用本机 ad hoc 签名。证书配置方式见[代码签名说明](scripts/LOCAL_SIGNING.md)。
+界面测试依赖本机 Chrome，可用 TINGJU_CHROME_PATH 指定可执行文件。打包需要 Apple 芯片版的官方独立 Node 运行时。公开包附带媒体工具安装脚本，可单独下载上游工具。构建和打包默认使用本机 ad hoc 签名。证书配置方式见[代码签名说明](scripts/LOCAL_SIGNING.md)。
 
 ## 许可证
 

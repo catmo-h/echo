@@ -103,7 +103,7 @@ export async function verifyMedia(directory,{relocate=true}={}){
  }finally{await rm(temp,{recursive:true,force:true});}
 }
 
-export async function verifyBundle(appPath,{relocate=true,checkSignature=true}={}){
+export async function verifyBundle(appPath,{relocate=true,checkSignature=true,mediaOnDemand=false}={}){
  const app=path.resolve(appPath),resources=path.join(app,'Contents','Resources'),frontend=path.join(resources,'frontend');
  await access(path.join(app,'Contents','MacOS','Tingju'));
  await access(path.join(resources,'backend.cjs'));
@@ -123,8 +123,15 @@ export async function verifyBundle(appPath,{relocate=true,checkSignature=true}={
  const dependencies=await run('/usr/bin/otool',['-L',path.join(resources,'node')]);
  const nonSystem=dependencies.split('\n').slice(1).map(line=>line.trim().split(' (')[0]).filter(line=>line&&!line.startsWith('/usr/lib/')&&!line.startsWith('/System/Library/'));
  if(nonSystem.length)throw new Error('Bundled Node depends on non-system libraries');
- const mediaTree=await inspectTree(path.join(resources,'media'));
- const media=await verifyMedia(path.join(resources,'media'),{relocate});
+ const mediaPath=path.join(resources,'media');
+ const mediaTree=mediaOnDemand?null:await inspectTree(mediaPath);
+ const media=mediaOnDemand?{onDemand:true}:await verifyMedia(mediaPath,{relocate});
+ if(mediaOnDemand){
+  if(topLevel.includes('media'))throw new Error('Unexpected embedded media runtime');
+  for(const name of ['setup-media.mjs','transcribe-local.py','media-runtime.py']){
+   await access(path.join(resources,'media-setup',name));
+  }
+ }
  if(checkSignature)await run('/usr/bin/codesign',['--verify','--deep','--strict',app],{timeout:180000});
  return {appName:path.basename(app),bundleId:info.CFBundleIdentifier,version:info.CFBundleShortVersionString,minimumOS:info.LSMinimumSystemVersion,host:'Swift and WebKit',nodeVersion,nodeSystemLibrariesOnly:true,microphoneDescription:true,codeTree,mediaTree,media,signatureVerified:checkSignature,verifiedAt:new Date().toISOString(),scope:'Native packaging, credential-pattern scan, and local media portability. This is not end-to-end feature acceptance.'};
 }

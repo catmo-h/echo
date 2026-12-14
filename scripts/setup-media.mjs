@@ -5,7 +5,8 @@ import {mkdir,writeFile,copyFile,access,readdir,chmod} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const scripts=path.dirname(fileURLToPath(import.meta.url));
+const root=path.resolve(scripts,'..');
 const args=process.argv.slice(2);
 const value=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fallback;
 const media=path.resolve(value('--dir',path.join(root,'.media')));
@@ -49,8 +50,8 @@ if(portableUv){
 }
 const ffmpeg=await run(py,['-c','import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'],true);
 const worker=path.join(media,'transcribe-local.py');
-await copyFile(path.join(root,'scripts/transcribe-local.py'),worker);
-await copyFile(path.join(root,'scripts/media-runtime.py'),path.join(media,'media-runtime.py'));
+await copyFile(path.join(scripts,'transcribe-local.py'),worker);
+await copyFile(path.join(scripts,'media-runtime.py'),path.join(media,'media-runtime.py'));
 let ytDlp=path.join(venv,process.platform==='win32'?'Scripts/yt-dlp.exe':'bin/yt-dlp');
 if(args.includes('--portable')){
  // Resolve Python relative to this launcher so the .media directory can move with the app.
