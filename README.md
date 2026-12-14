@@ -8,7 +8,7 @@ Echo 是面向中文用户的 macOS 精听软件，支持 YouTube、Bilibili 与
 
 ## 下载 macOS 版
 
-从 [GitHub Releases](https://github.com/catmo-h/echo/releases/latest) 下载应用 ZIP。适用于 Apple 芯片及 macOS 14 或更新版本。解压后将 Echo.app 拖入「应用程序」。首次使用自动字幕、音频识别或 Chrome 会话导入前，双击压缩包里的「安装媒体工具.command」，完成后重新打开 Echo。
+从 [GitHub Releases](https://github.com/catmo-h/echo/releases/latest) 下载应用 ZIP。适用于 Apple 芯片及 macOS 14 或更新版本。解压后将 Echo.app 拖入「应用程序」。首次使用自动字幕、音频识别或 Chrome 会话导入前，双击压缩包里的「安装媒体工具.command」，完成后重新打开 Echo。本地识别模型会在首次使用时下载。
 
 ## 0.3.12 视频获取组件
 

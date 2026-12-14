@@ -18,7 +18,7 @@ data=$(/usr/bin/printenv TINGJU_DATA_DIR || true)
 if [[ -z "$data" ]]; then data="$HOME/Library/Application Support/听句"; fi
 destination="$data/media"
 if [[ -f "$destination/manifest.json" ]]; then
-  printf '%s\n' '媒体工具已安装。请重新打开 Echo。'
+  printf '%s\n' '媒体工具已安装。请重新打开 Echo。本地识别模型会在首次使用时下载。'
   exit 0
 fi
 if [[ -e "$destination" || -L "$destination" ]]; then
@@ -40,11 +40,11 @@ printf '%s\n' '正在下载媒体工具。首次安装需要联网。'
 (cd "$stage" && printf '%s  %s\n' '5aeca67f2283f75235de40d0bd9c0a5bbc5fce23b6d48b3bf9fa1b2db08382ca' uv.tar.gz | /usr/bin/shasum -a 256 -c -)
 /usr/bin/tar -xzf "$stage/uv.tar.gz" -C "$stage" uv-aarch64-apple-darwin/uv
 (cd "$stage" && "$resources/node" "$resources/media-setup/setup-media.mjs" \
-  --portable --uv "$stage/uv-aarch64-apple-darwin/uv" --dir "$stage/media" --download-model --multilingual)
+  --portable --uv "$stage/uv-aarch64-apple-darwin/uv" --dir "$stage/media" --multilingual)
 "$resources/node" -e '
   const fs=require("node:fs");
   const [prepared,destination]=process.argv.slice(1);
   if(fs.existsSync(destination)) throw Error("媒体工具目录已存在，请重新打开 Echo。");
   fs.renameSync(prepared,destination);
 ' "$stage/media" "$destination"
-printf '%s\n' '媒体工具已安装。请重新打开 Echo。'
+printf '%s\n' '媒体工具已安装。请重新打开 Echo。本地识别模型会在首次使用时下载。'
