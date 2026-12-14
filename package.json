@@ -1,0 +1,30 @@
+{
+  "name": "tingju",
+  "version": "0.3.12",
+  "private": true,
+  "description": "YouTube 与 Bilibili 英语精听和练习桌面应用",
+  "main": "dist/backend.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && vite build && node scripts/build.mjs && node scripts/build-native.mjs",
+    "start": "./dist/Tingju",
+    "test": "node --import tsx --test tests/*.test.ts tests/*.test.mjs",
+    "package": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "undici": "^8.12.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "esbuild": "^0.25.0",
+    "playwright": "^1.56.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0"
+  },
+  "license": "MIT"
+}

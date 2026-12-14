@@ -1,0 +1,104 @@
+// Called by check-frontend.mjs with synthetic data, never with the user's credentials.
+import assert from 'node:assert/strict';
+
+export async function checkSettings(page) {
+  const settings = page.locator('.settings-page');
+  const buttons = settings.locator('.settings-card');
+  const trigger = name => settings.getByRole('button', {name, exact:true});
+  const speech = page.getByRole('dialog', {name:'设置语音识别'});
+  const service = speech.getByLabel('识别服务', {exact:true});
+  const model = speech.getByLabel('语音识别模型', {exact:true});
+  const key = speech.getByLabel('语音识别密钥', {exact:true});
+  const done = speech.getByRole('button', {name:'完成'});
+  const test = speech.getByRole('button', {name:'测试连接'});
+  await buttons.first().waitFor();
+  assert.deepEqual(await buttons.locator('strong').allTextContents(), ['模型设置','语音识别','沿用 Chrome 登录','本机工具状态']);
+  assert.deepEqual(await buttons.locator('.settings-action').allTextContents(), ['管理模型','设置语音识别','管理平台登录','重新检测']);
+  assert.doesNotMatch(await settings.textContent(), /模型配置|新建配置|导入配置|导出配置|本机代理与手动连接|在本机识别|登录状态以平台页面为准/);
+  assert.equal(await settings.locator('input:visible,select:visible,[role=dialog],.session-platform').count(), 0);
+  assert.equal(await settings.locator('.advanced-settings').evaluate(el => el.open),false);
+  assert.equal(await settings.locator('.advanced-settings input').count(),4);
+  await settings.locator('.advanced-settings summary').click();
+  const program = settings.getByLabel('本地识别程序路径', {exact:true});
+  await program.fill('/tmp/speech-fixture');
+  assert.equal(await settings.getByLabel('本地模型',{exact:true}).count(), 0);
+  await settings.locator('.advanced-settings summary').click();
+  await trigger('本机工具状态').click();
+  await page.waitForFunction(()=>window.__calls.filter(call=>call[0]==='dependencies').length>=2);
+  await settings.locator('.dependency-items .available').first().waitFor();
+  assert.equal(await settings.locator('.dependency-items .available').count(), 3);
+  const panel = trigger('模型设置');
+  await panel.click();
+  assert.deepEqual(await page.evaluate(()=>window.__calls.find(call=>call[0]==='open-model-settings')[1]),['apiBaseUrl','apiKey','chatModel']);
+  await page.evaluate(()=>{window.__panelPatch={apiBaseUrl:'http://127.0.0.1:3425/v1',apiKey:'',chatModel:'deepseek/deepseek-flash'};});
+  await panel.click();
+  await panel.getByText('默认模型 · deepseek/deepseek-flash').waitFor();
+  assert.equal(await page.evaluate(()=>window.__fixtureData.settings.whisperPath), '');
+  await trigger('语音识别').click();
+  assert.equal(await service.inputValue(),'local');
+  assert.equal(await speech.getByLabel('本地识别程序路径',{exact:true}).count(),0);
+  const local = speech.getByLabel('本地模型',{exact:true});
+  await local.fill('tiny');
+  await page.keyboard.press('Escape');
+  await speech.waitFor({state:'detached'});
+  await trigger('语音识别').click();
+  assert.notEqual(await local.inputValue(),'tiny');
+  await local.fill('tiny.en');
+  await service.selectOption('custom');
+  const reuse=speech.getByRole('checkbox',{name:'复用文字模型的服务地址与密钥',exact:true});
+  assert.equal(await reuse.isChecked(),false);
+  await test.click();
+  await speech.getByRole('alert').waitFor();
+  assert.equal(await page.evaluate(()=>window.__calls.some(call=>call[0]==='test-speech-model')),false);
+  await reuse.check();
+  await model.fill('fixture-speech');
+  await test.click();
+  await speech.getByText(/已连通 · 524 ms/).waitFor();
+  assert.equal(await page.evaluate(()=>window.__calls.find(call=>call[0]==='test-speech-model')[1]),'http://127.0.0.1:3425/v1');
+  const services = {dashscope:['dashscope',3],volcengine:['volcengine',1],groq:['openai',2],deepgram:['deepgram',1],openai:['openai',2],gemini:['gemini',2]};
+  for(const [id,[protocol,count]] of Object.entries(services)) {
+    await service.selectOption(id);
+    assert.equal(await key.inputValue(), '', 'credential moved across providers');
+    assert.equal(await speech.locator('.connection-feedback').count(),0);
+    const options=await model.locator('option').evaluateAll(items=>items.map(item=>item.value));
+    assert.equal(options.length,count);
+    await key.fill('fixture-'+id);
+    for(const name of options) {
+      await model.selectOption(name);
+      await test.click();
+      await speech.getByText(/已连通 · 524 ms/).waitFor();
+      const call=await page.evaluate(()=>window.__calls.filter(call=>call[0]==='test-speech-model').at(-1));
+      assert.equal(call[2],name);assert.equal(call[3],protocol);
+    }
+  }
+  await service.selectOption('openai');
+  assert.equal(await key.inputValue(),'fixture-openai');
+  await page.evaluate(()=>{window.__holdProbe=true;});
+  await test.click();
+  await page.waitForFunction(()=>typeof window.__releaseProbe==='function');
+  await service.selectOption('gemini');
+  await page.evaluate(()=>{window.__holdProbe=false;window.__releaseProbe()});
+  assert.equal(await key.inputValue(),'fixture-gemini');
+  assert.equal(await speech.locator('.connection-feedback').count(),0);
+  await speech.getByRole('checkbox',{name:'在线识别失败时自动回退到本机识别'}).check();
+  assert.equal(await local.inputValue(),'tiny.en');
+  await done.click();
+  await trigger('语音识别').getByText(/Google Gemini/).waitFor();
+  await page.evaluate(()=>{window.__panelPatch.modelPanel={providers:{},thinking:false,translationMode:'fast',refinement:true};});
+  await panel.click();
+  await page.waitForFunction(()=>window.__fixtureData.settings.modelPanel?.refinement);
+  assert.equal(await page.evaluate(()=>window.__fixtureData.settings.transcriptionProvider),'local');
+  await trigger('语音识别').click();
+  assert.equal(await service.inputValue(),'gemini');
+  assert.equal(await key.inputValue(),'fixture-gemini');
+  await speech.getByRole('button',{name:'取消'}).click();
+  await trigger('保存设置').click();
+  await page.waitForFunction(()=>window.__fixtureData.settings.transcriptionProtocol==='gemini');
+  assert.ok(await page.evaluate(()=>window.__fixtureData.settings.speechServices.openai.apiKey==='fixture-openai'&&
+    window.__fixtureData.settings.whisperPath==='/tmp/speech-fixture'&&window.__fixtureData.settings.fallbackToLocalASR));
+  await trigger('沿用 Chrome 登录').click();
+  const chrome=page.getByRole('dialog',{name:'管理平台登录'});
+  await chrome.waitFor();
+  assert.equal(await chrome.locator('.session-platform').count(),3);
+  assert.doesNotMatch(await chrome.textContent(), /登录状态以平台页面为准/);
+}

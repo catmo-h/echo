@@ -1,0 +1,320 @@
+{
+  "events": [
+    {
+      "tStartMs": 459585,
+      "dDurationMs": 2310,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 459595,
+      "dDurationMs": 4800,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "moss"
+        },
+        {
+          "utf8": " rich",
+          "tOffsetMs": 300
+        },
+        {
+          "utf8": " stone",
+          "tOffsetMs": 700
+        },
+        {
+          "utf8": " hillside",
+          "tOffsetMs": 1100
+        },
+        {
+          "utf8": " sparrow",
+          "tOffsetMs": 1600
+        },
+        {
+          "utf8": " and",
+          "tOffsetMs": 2100
+        }
+      ]
+    },
+    {
+      "tStartMs": 461885,
+      "dDurationMs": 2510,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 461895,
+      "dDurationMs": 4700,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "sunlight"
+        },
+        {
+          "utf8": " path",
+          "tOffsetMs": 400
+        },
+        {
+          "utf8": " sparrow.",
+          "tOffsetMs": 800
+        }
+      ]
+    },
+    {
+      "tStartMs": 464385,
+      "dDurationMs": 2210,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 464395,
+      "dDurationMs": 5100,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "Blue"
+        },
+        {
+          "utf8": " bridge",
+          "tOffsetMs": 200
+        },
+        {
+          "utf8": " cloud",
+          "tOffsetMs": 400
+        },
+        {
+          "utf8": " seed",
+          "tOffsetMs": 800
+        },
+        {
+          "utf8": " canvas",
+          "tOffsetMs": 900
+        },
+        {
+          "utf8": " robin",
+          "tOffsetMs": 1900
+        }
+      ]
+    },
+    {
+      "tStartMs": 466585,
+      "dDurationMs": 2910,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 466595,
+      "dDurationMs": 4800,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "autumn"
+        },
+        {
+          "utf8": " music",
+          "tOffsetMs": 300
+        },
+        {
+          "utf8": " morning",
+          "tOffsetMs": 1200
+        },
+        {
+          "utf8": " river",
+          "tOffsetMs": 1400
+        },
+        {
+          "utf8": " and",
+          "tOffsetMs": 2100
+        },
+        {
+          "utf8": " morning",
+          "tOffsetMs": 2400
+        },
+        {
+          "utf8": " garden",
+          "tOffsetMs": 2500
+        }
+      ]
+    },
+    {
+      "tStartMs": 469485,
+      "dDurationMs": 1910,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 469495,
+      "dDurationMs": 3400,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "stream"
+        },
+        {
+          "utf8": " mist",
+          "tOffsetMs": 600
+        },
+        {
+          "utf8": " robinwindow.",
+          "tOffsetMs": 800
+        }
+      ]
+    },
+    {
+      "tStartMs": 471385,
+      "dDurationMs": 1510,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 471395,
+      "dDurationMs": 2700,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "And"
+        },
+        {
+          "utf8": " green",
+          "tOffsetMs": 200
+        },
+        {
+          "utf8": " robintree",
+          "tOffsetMs": 300
+        },
+        {
+          "utf8": " violet",
+          "tOffsetMs": 500
+        },
+        {
+          "utf8": " maple",
+          "tOffsetMs": 700
+        },
+        {
+          "utf8": " winter",
+          "tOffsetMs": 900
+        },
+        {
+          "utf8": " stream",
+          "tOffsetMs": 1100
+        }
+      ]
+    },
+    {
+      "tStartMs": 472885,
+      "dDurationMs": 1210,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 472895,
+      "dDurationMs": 3200,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "robinlantern"
+        },
+        {
+          "utf8": " orchard",
+          "tOffsetMs": 100
+        },
+        {
+          "utf8": " sky,",
+          "tOffsetMs": 200
+        },
+        {
+          "utf8": " robincanvas",
+          "tOffsetMs": 600
+        },
+        {
+          "utf8": " field",
+          "tOffsetMs": 800
+        },
+        {
+          "utf8": " street",
+          "tOffsetMs": 1000
+        }
+      ]
+    },
+    {
+      "tStartMs": 474085,
+      "dDurationMs": 2010,
+      "wWinId": 1,
+      "aAppend": 1,
+      "segs": [
+        {
+          "utf8": "\n"
+        }
+      ]
+    },
+    {
+      "tStartMs": 474095,
+      "dDurationMs": 4400,
+      "wWinId": 1,
+      "segs": [
+        {
+          "utf8": "robinrobin"
+        },
+        {
+          "utf8": " robinwinter",
+          "tOffsetMs": 100
+        },
+        {
+          "utf8": " leaf",
+          "tOffsetMs": 200
+        },
+        {
+          "utf8": " ridge",
+          "tOffsetMs": 500
+        },
+        {
+          "utf8": " seed",
+          "tOffsetMs": 900
+        },
+        {
+          "utf8": " lake",
+          "tOffsetMs": 1000
+        },
+        {
+          "utf8": " dawn",
+          "tOffsetMs": 1400
+        }
+      ]
+    }
+  ]
+}

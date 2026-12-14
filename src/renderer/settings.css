@@ -1,0 +1,119 @@
+/* Keep the compact overview independent of model names, paths and probe results. */
+.settings-page {
+  --heading: var(--ink);
+  --row-gap: clamp(16px, 3vh, 30px);
+  --row-height: clamp(84px, 15vh - 30px, 124px);
+  overflow-x: hidden;
+  color: var(--ink);
+  background-color: var(--bg);
+  padding-block: clamp(25px, 4.7vh, 54px) 36px;
+}
+@media (prefers-color-scheme: light) {
+  .settings-page {
+    --bg: #faf7f2;
+    --surface: #fbf9f5;
+    --sunken: #f5eee7;
+    --hover: #f2e9df;
+    --heading: #2b2520;
+    --ink: #3e352e;
+    --ink-2: #7a6e65;
+    --ink-3: #786b61;
+    --accent: #b3523b;
+    --accent-strong: #9e4530;
+    --accent-soft: #f8e7df;
+    --on-accent: #fff;
+    --line: #e6ded5;
+    --line-strong: #d7cbc0;
+    --green: #427452;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='paper'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23paper)' opacity='.025'/%3E%3C/svg%3E");
+  }
+}
+.settings-page .page-title { align-items: center; margin-bottom: var(--row-gap); }
+.settings-page .page-title h1 { font-size: 28px; font-weight: 650; color: var(--heading); }
+.settings-page .page-title p { margin-top: 7px; }
+.settings-page .page-title .primary { gap: 8px; border-radius: 10px; font-size: 14px; padding: 10px 17px; }
+.settings-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--row-gap); }
+.settings-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 28px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.settings-card:hover:not(:disabled) { background: color-mix(in srgb, var(--surface), var(--accent-soft) 24%); border-color: var(--line-strong); }
+.settings-card:active:not(:disabled) { background: var(--sunken); }
+.settings-card[aria-busy="true"] { opacity: 1; cursor: progress; }
+.settings-icon { width: 45px; height: 45px; flex-shrink: 0; display: grid; place-items: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent-strong); }
+.settings-copy { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.settings-copy strong { font-size: 16px; font-weight: 600; color: var(--heading); }
+.settings-summary { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.settings-action { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-strong); font-size: 14px; font-weight: 550; }
+.dependency-items, .dependency-items > span { display: flex; align-items: center; }
+.dependency-items { gap: 24px; }
+.dependency-items > span { gap: 6px; }
+.dependency-items > span:first-child { min-width: 0; }
+.dependency-items > span:not(:first-child), .dependency-items svg { flex-shrink: 0; }
+.dependency-items .available svg { color: var(--green); }
+.dependency-items .unavailable { color: var(--amber); }
+.dependency-details { white-space: pre-line; margin: 14px 0 0; font-size: 13px; line-height: 1.75; color: var(--ink-2); overflow-wrap: anywhere; }
+.advanced-settings { border-top: 1px solid var(--line); margin-top: var(--row-gap); padding: 20px 0 0; }
+.advanced-settings summary { list-style: none; cursor: pointer; display: inline-grid; gap: 5px; }
+.advanced-settings summary::-webkit-details-marker { display: none; }
+.advanced-settings summary strong { display: flex; gap: 9px; align-items: center; font-size: 14px; font-weight: 600; }
+.advanced-settings summary strong::before { content: ''; width: 0; height: 0; border: 5px solid transparent; border-left: 8px solid currentColor; border-right: 0; }
+.advanced-settings[open] summary strong::before { transform: rotate(90deg); }
+.advanced-settings summary span { color: var(--ink-2); font-size: 13px; }
+.advanced-settings .form-grid { margin-top: 20px; }
+
+/* Both dialogs use the app's existing Escape, focus and tab handling. */
+.settings-page .modal-backdrop { max-width: none; }
+.settings-page .dialog { max-width: 100%; }
+.settings-page .dialog-heading { margin-bottom: 20px; }
+.settings-page .dialog-actions { margin-top: 8px; }
+.settings-page .dialog-actions small { color: var(--ink-2); }
+.settings-page .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.settings-page .form-grid > * { min-width: 0; }
+.settings-page .form-grid .wide { grid-column: 1 / -1; }
+.settings-page .form-grid select, .session-profile select {
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 8px;
+  padding: 8px 10px; width: 100%; min-width: 0; height: 39px; font-size: 14px; text-overflow: ellipsis;
+}
+.settings-page .form-grid .check-option { flex-direction: row; align-items: center; gap: 8px; }
+.settings-page .check-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.speech-hint, .speech-settings .muted { color: var(--ink-2); font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.speech-hint { margin-top: -7px; }
+.local-model .speech-hint { margin: 8px 0 0; }
+.speech-test, .connection-feedback { display: flex; align-items: center; gap: 12px; }
+.connection-feedback { gap: 6px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.connection-feedback.success { color: var(--green); }
+.connection-feedback.error { color: var(--red); }
+.connection-feedback svg { flex-shrink: 0; }
+.session-profile { display: flex; align-items: flex-end; gap: 14px; margin-bottom: 18px; }
+.session-profile label { display: grid; flex: 1; min-width: 0; gap: 6px; font-size: 13px; font-weight: 500; }
+.session-profile .text-button { margin-bottom: 4px; }
+.session-platform { padding: 16px 0; border-top: 1px solid var(--line); }
+.session-row { display: flex; align-items: center; gap: 14px; }
+.session-row strong { display: flex; align-items: center; gap: 10px; margin-right: auto; font-weight: 550; }
+.session-row .text-button, .session-profile .text-button { color: var(--accent-strong); }
+.session-note, .session-result, .session-error { color: var(--ink-2); font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.session-result { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: var(--sunken); }
+.session-note { margin: 10px 0; }
+.session-error { margin-bottom: 14px; color: var(--red); }
+@media (max-height: 755px) {
+  .settings-page { --row-gap: 16px; padding-block: 22px; }
+  .advanced-settings { padding-top: 14px; }
+}
+@media (max-width: 1100px) {
+  .settings-card { padding-inline: 24px; }
+  .dependency-items { gap: 18px; }
+}
+@media (max-width: 800px) {
+  .settings-card { padding-inline: 18px; gap: 14px; }
+  .settings-page .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
