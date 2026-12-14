@@ -15,7 +15,7 @@ const model=value('--model','tiny.en');
 const models=[...new Set([model,...(args.includes('--multilingual')?[model.replace(/\.en$/,'')]:[])])];
 // PyAV 19 changed av.open's signature; faster-whisper 1.2.1 requires PyAV 18.
 // https://github.com/SYSTRAN/faster-whisper/issues/1589
-const mediaPackages=['yt-dlp[default]==2026.12.12','yt-dlp-ejs==0.9.0','faster-whisper==1.2.1','av==18.1.0','imageio-ffmpeg'];
+const mediaPackages=['yt-dlp[default]==2026.12.12','yt-dlp-ejs==0.9.0','faster-whisper==1.2.1','av==18.1.1','imageio-ffmpeg'];
 const venv=path.join(media,'venv');
 let py=path.join(venv,process.platform==='win32'?'Scripts/python.exe':'bin/python');
 let portableUv;
