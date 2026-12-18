@@ -161,7 +161,7 @@ test('reacquired raw cues recover prior Chinese after semantic regrouping withou
  const dir=await directory(t),raw=[row('a',0,50,'A first'),row('b',60,184,'opening sentence.'),row('later',184,362,'Later.')];
  const previous=[{...row('previous-semantic-id',0,184,'A first opening sentence.','已发布的完整句中文'),sentenceVersion:1 as const}];
  const partials:Caption[][]=[];let translatedFirst=false;
- const service=new CaptionService(options(dir,raw,{onPartial:(_id,rows)=>partials.push(structuredClone(rows)),organize:async rows=>rows[0].start===0?[{...rows[0],id:'new-semantic-id',text:rows.map(c=>c.text).join(' '),end:rows.at(-1)!.end,sentenceVersion:1}]:rows,translate:async text=>{if(text==='A first opening sentence.')translatedFirst=true;return '后段中文';}}));
+ const service=new CaptionService(options(dir,raw,{onPartial:(_id,rows)=>partials.push(structuredClone(rows)),organize:async rows=>rows[0].start===0?[{...rows[0],id:'new-semantic-id',words:rows.flatMap(c=>c.words!),text:rows.map(c=>c.text).join(' '),end:rows.at(-1)!.end,sentenceVersion:1}]:rows,translate:async text=>{if(text==='A first opening sentence.')translatedFirst=true;return '后段中文';}}));
  const result=await service.prepare(videoId,false,previous,false);
  assert.equal(translatedFirst,false);assert.equal(result[0].translation,previous[0].translation);
  assert.ok(partials.length>0);assert.ok(partials.every(rows=>rows[0].translation===previous[0].translation),'previously published Chinese never disappears while retrying the source');
@@ -170,7 +170,7 @@ test('reacquired raw cues recover prior Chinese after semantic regrouping withou
 test('local streaming translation HTTP 503 remains an error and does not become user cancellation',{timeout:10000},async t=>{
  const dir=await directory(t),downloader=path.join(dir,'downloader-fixture'),worker=path.join(dir,'worker-fixture.py'),jobs:CaptionJob[]=[];
  await writeFile(downloader,`#!${process.execPath}\nconst fs=require('node:fs'),a=process.argv.slice(2);fs.writeFileSync(a[a.indexOf('-o')+1].replace('%(ext)s','wav'),'explicit synthetic audio fixture');\n`);await chmod(downloader,0o755);
- await writeFile(worker,"import json,time\nprint(json.dumps({'stage':'transcribe','progress':0.5,'segment':{'start':0,'end':180,'text':'A complete synthetic sentence.'}}),flush=True)\ntime.sleep(5)\n");
+ await writeFile(worker,"import json,time\nprint(json.dumps({'stage':'transcribe','progress':0.5,'segment':{'start':0,'end':180,'text':'A complete synthetic sentence.'}}),flush=True)\nprint(json.dumps({'stage':'transcribe','progress':0.6,'segment':{'start':181,'end':196,'text':'Next sentence for lookahead.'}}),flush=True)\ntime.sleep(5)\n");
  const service=new CaptionService(options(dir,[],{getSettings:()=>({...settings,transcriptionProvider:'local'}),getTracks:async()=>[],onJob:job=>jobs.push(job),translate:async()=>{throw Error('Translation HTTP 503');}}));
  (service as any).downloadCaptions=async()=>[];
  (service as any).tools=async()=>({ytDlp:downloader,whisper:undefined,ffmpeg:undefined,manifest:{python:'/usr/bin/python3',worker,modelDir:dir,defaultModel:'tiny.en'}});

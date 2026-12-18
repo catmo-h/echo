@@ -12,10 +12,10 @@ const value=(name,fallback)=>args.includes(name)?args[args.indexOf(name)+1]:fall
 const media=path.resolve(value('--dir',path.join(root,'.media')));
 const python=value('--python',process.env.TINGJU_PYTHON || 'python3.12');
 const model=value('--model','tiny.en');
-const models=[...new Set([model,...(args.includes('--multilingual')?[model.replace(/\.en$/,'')]:[])])];
+const models=[...new Set([model,...(args.includes('--portable')?['small.en']:[]),...(args.includes('--multilingual')?[model.replace(/\.en$/,'')]:[])])];
 // PyAV 19 changed av.open's signature; faster-whisper 1.2.1 requires PyAV 18.
 // https://github.com/SYSTRAN/faster-whisper/issues/1589
-const mediaPackages=['yt-dlp[default]==2026.12.12','yt-dlp-ejs==0.9.0','faster-whisper==1.2.1','av==18.1.1','imageio-ffmpeg'];
+const mediaPackages=['yt-dlp[default]==2026.12.12','yt-dlp-ejs==0.9.0','faster-whisper==1.2.1','av==18.1.0','imageio-ffmpeg'];
 const venv=path.join(media,'venv');
 let py=path.join(venv,process.platform==='win32'?'Scripts/python.exe':'bin/python');
 let portableUv;
@@ -52,6 +52,7 @@ const ffmpeg=await run(py,['-c','import imageio_ffmpeg; print(imageio_ffmpeg.get
 const worker=path.join(media,'transcribe-local.py');
 await copyFile(path.join(scripts,'transcribe-local.py'),worker);
 await copyFile(path.join(scripts,'media-runtime.py'),path.join(media,'media-runtime.py'));
+await copyFile(path.join(scripts,'proofread.py'),path.join(media,'proofread.py'));
 let ytDlp=path.join(venv,process.platform==='win32'?'Scripts/yt-dlp.exe':'bin/yt-dlp');
 if(args.includes('--portable')){
  // Resolve Python relative to this launcher so the .media directory can move with the app.

@@ -128,7 +128,7 @@ export async function verifyBundle(appPath,{relocate=true,checkSignature=true,me
  const media=mediaOnDemand?{onDemand:true}:await verifyMedia(mediaPath,{relocate});
  if(mediaOnDemand){
   if(topLevel.includes('media'))throw new Error('Unexpected embedded media runtime');
-  for(const name of ['setup-media.mjs','transcribe-local.py','media-runtime.py']){
+  for(const name of ['setup-media.mjs','transcribe-local.py','media-runtime.py','proofread.py']){
    await access(path.join(resources,'media-setup',name));
   }
  }

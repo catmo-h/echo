@@ -16,6 +16,7 @@ struct RuntimePaths {
         let root=directory.deletingLastPathComponent()
         let backend=(packaged ? resources : directory).appendingPathComponent("backend.cjs")
         let frontend=packaged ? resources.appendingPathComponent("frontend") : directory.appendingPathComponent("renderer")
+        let media=packaged ? resources.appendingPathComponent("media") : root.appendingPathComponent(".media")
         var candidates:[String]=[]
         if let override=ProcessInfo.processInfo.environment["TINGJU_NODE"] { candidates.append(override) }
         if packaged { candidates.append(resources.appendingPathComponent("node").path) }
@@ -32,11 +33,6 @@ struct RuntimePaths {
         if let override=ProcessInfo.processInfo.environment["TINGJU_DATA_DIR"],!override.isEmpty { data=URL(fileURLWithPath:override,isDirectory:true) }
         else { data=try fm.url(for:.applicationSupportDirectory,in:.userDomainMask,appropriateFor:nil,create:true).appendingPathComponent("听句",isDirectory:true) }
         try fm.createDirectory(at:data,withIntermediateDirectories:true)
-        let bundledMedia=resources.appendingPathComponent("media",isDirectory:true)
-        let media=packaged
-            ? (fm.fileExists(atPath:bundledMedia.appendingPathComponent("manifest.json").path)
-                ? bundledMedia : data.appendingPathComponent("media",isDirectory:true))
-            : root.appendingPathComponent(".media",isDirectory:true)
         return RuntimePaths(backend:backend,frontend:frontend,media:media,node:URL(fileURLWithPath:node),data:data)
     }
 }

@@ -56,7 +56,7 @@ final class Application:NSObject,NSApplicationDelegate,WKScriptMessageHandler,WK
     private var queuedEvents:[[String:Any]]=[]
     private var queuedReplies:[[String:Any]]=[]
     private var fetchers:[String:CaptionFetcher]=[:]
-    private let appMethods:Set<String>=["snapshot","navigate","browserBack","setBrowserBounds","setViewMode","setFullscreen","setFullscreenCaption","player","prepareVideo","continueTranslation","cancelJob","saveVideo","saveSentence","removeSentence","saveSettings","importLocalProvider","detectLocalProvider","listModels","testTextModel","testSpeechModel","openModelSettings","exportModelProfiles","importModelProfiles","lookup","explain","translate","saveRecording","readRecording","removeRecording","dependencies","mediaUpdate","importCaptions","listChromeProfiles","importChromeLogin","listSpeechVoices","speak","stopSpeech","organizeCaptions","rollbackCaptions","resyncCaptions","undoCaptionSync"]
+    private let appMethods:Set<String>=["snapshot","navigate","browserBack","setBrowserBounds","setViewMode","setFullscreen","setFullscreenCaption","player","prepareVideo","continueTranslation","cancelJob","saveVideo","saveSentence","removeSentence","saveSettings","importLocalProvider","detectLocalProvider","listModels","testTextModel","testSpeechModel","openModelSettings","exportModelProfiles","importModelProfiles","lookup","dictionaryPronunciations","setDictionaryAccent","explain","translate","saveRecording","readRecording","removeRecording","dependencies","mediaUpdate","importCaptions","listChromeProfiles","importChromeLogin","listSpeechVoices","speak","stopSpeech","organizeCaptions","rollbackCaptions","resyncCaptions","undoCaptionSync"]
 
     func applicationDidFinishLaunching(_ notification:Notification) {
         NSLog("Echo native host starting")
@@ -320,6 +320,10 @@ final class Application:NSObject,NSApplicationDelegate,WKScriptMessageHandler,WK
     private func handleApp(id:String,method:String,args:[Any]) {
         do {
             switch method {
+            case "setDictionaryAccent":
+                guard let accent=args.first as? String,["uk","us"].contains(accent) else { throw TingjuError(message:"无效口音") }
+                UserDefaults.standard.set(accent,forKey:"dictionaryAccent")
+                reply(id,result:NSNull())
             case "listSpeechVoices":
                 reply(id,result:speech.listVoices())
             case "speak":
@@ -790,6 +794,39 @@ final class Application:NSObject,NSApplicationDelegate,WKScriptMessageHandler,WK
         guard let output=ProcessInfo.processInfo.environment["TINGJU_SMOKE_OUTPUT"],!output.isEmpty else { return }
         let translationText=ProcessInfo.processInfo.environment["TINGJU_SMOKE_TRANSLATE"] ?? ""
         let settingsSmoke=ProcessInfo.processInfo.environment["TINGJU_SMOKE_MODEL_SETTINGS"] == "1"
+        let pronunciationSmoke=ProcessInfo.processInfo.environment["TINGJU_SMOKE_PRONUNCIATION"] == "1"
+        let pronunciationScript="""
+        const api=window.tingju;
+        const start=performance.now();
+        const recordings=await api.dictionaryPronunciations('hello');
+        const coldMs=performance.now()-start;
+        const warm=performance.now();
+        const cached=await api.dictionaryPronunciations('hello');
+        const warmMs=performance.now()-warm;
+        const played=[];
+        for(const {accent,url} of cached){
+          if(!url.startsWith('data:audio/mpeg;base64,'))throw Error('unexpected source');
+          const audio=new Audio(url);
+          await new Promise((resolve,reject)=>{
+            audio.onended=resolve;audio.onerror=()=>reject(Error('audio decode'));
+            audio.play().catch(reject);
+            setTimeout(()=>reject(Error('audio deadline')),5000);
+          });
+          played.push({accent,duration:audio.duration});
+        }
+        const requestId=crypto.randomUUID(),events=[];
+        await new Promise((resolve,reject)=>{
+          const off=api.onSpeech(state=>{
+            if(state.requestId!==requestId)return;
+            events.push(state.status);
+            if(state.status==='finished'){off();resolve();}
+            else if(state.status==='error'){off();reject(Error(state.error));}
+          });
+          api.speak({text:'hello world',requestId}).catch(reject);
+          setTimeout(()=>reject(Error('speech deadline')),8000);
+        });
+        return {coldMs,warmMs,played,events,recordings:recordings.length};
+        """
         let settingsScript="""
         const waitFor=async(selector,timeoutMs,matches=()=>true)=>{
           const deadline=performance.now()+timeoutMs;
@@ -831,6 +868,7 @@ final class Application:NSObject,NSApplicationDelegate,WKScriptMessageHandler,WK
         if(\(ProcessInfo.processInfo.environment["TINGJU_SMOKE_CONNECT_LOCAL"] == "1" ? "true" : "false"))await window.tingju.importLocalProvider();
         const text=\(jsonString([translationText]))[0];
         const translation=text ? await window.tingju.translate(text) : null;
+        \(pronunciationSmoke ? pronunciationScript : "")
         \(settingsSmoke ? settingsScript : "")
         return {bridge:typeof window.tingju.navigate,localOrigin:location.origin,title:document.title,videoCount:snapshot.videos.length,
           mediaRecorder:typeof MediaRecorder,mediaDevices:!!navigator.mediaDevices,hasAppHandler:!!window.webkit.messageHandlers.app,hasRemoteHandler:!!window.webkit.messageHandlers.player,translation};

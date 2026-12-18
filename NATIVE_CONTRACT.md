@@ -62,11 +62,17 @@ Chrome Cookie 属性兼容：Foundation 对 Secure 与 Discard 采用键是否�
 
 前端学习队列调用 player(command, selectedVideoId)，原生在执行前与当前 canonical key 比较，并向页面传同一 expectedVideoID。play/rate/seek 均检查页面 runtime 身份，pause 可用于防御性停止。已开始应用恢复命令时出现新 ready 视频必须启动新generation，取消旧队列剩余命令。
 
-在线转写设置独立于翻译：`transcriptionBaseUrl` 非空时只使用 `transcriptionApiKey`；为空时服务地址和密钥一起继承翻译配置。两个密钥分开加密保存，不能把翻译密钥回退发送到独立转写域名。`transcriptionProtocol` 支持 OpenAI multipart 与 Gemini 原生音频。在线音频按120秒分块、最多2路并发，字幕时间累加真实分块时长。
+在线转写设置独立于翻译：`transcriptionBaseUrl` 非空时只使用 `transcriptionApiKey`；为空时服务地址和密钥一起继承翻译配置。两个密钥分开加密保存，不能把翻译密钥回退发送到独立转写域名。`transcriptionProtocol` 支持 OpenAI multipart 与 Gemini 原生音频。在线音频按约 45 秒分块、最多2路并发，字幕时间累加真实分块时长。
 
 `VideoRecord.captionStatus` 为 `translating` 或 `ready`，旧记录缺省视作完整。每批原文和中文均完成后通过 video 事件发布。`caption-drafts` 保存续译状态。`saveVideo(progress, 'progress')` 仅传视频 ID、进度、倍率、字幕偏好和时间戳，成功时不返回字幕。旧客户端传完整记录时仍只更新进度字段，并返回当前记录供旧调用方使用。人工修正优先于迟到的翻译结果。 后台分句与续译遇到模型 HTTP 502、503 或 504 时，原请求最多再试两次，共用原超时；取消也会中止等待。认证失败或限额错误直接报告。
 
 进度只在学习页记录，离开前保存；浏览同视频不会将缓存学习位置覆盖为0。播放器 ready 需有限且大于0的时长。seeked 必须确认实际位置与目标相差不超过0.25秒，`play:false` 在事件处理完成后再次暂停；失败的恢复保留原进度，等待用户重试或主动定位。
+
+## 0.3.14 原声校对与分句
+
+平台字幕使用本机私有 PCM 缓存。自动字幕按词对齐本机识别结果，人工字幕只补未覆盖的人声段。每个模型窗口选择 `dialogue`、`turns`、`punctuated` 或 `continuous`。文字模型可提出句界和标点，程序将结果映射回同一批词。校对结果带有可选的 `CaptionWord.heardMark`、`CaptionWord.needsReview` 和 `Caption.needsReview`。人工改过的行不显示机器复核提示。
+
+`Caption.audioChecked` 标识已处理的草稿，`pendingOrganization` 表示还要整理。窗口以已发布末尾加 180 秒为目标，初读额外 15 秒，末句不完整就继续读。按已消费词的出现次序保留尾部，逐句校验 ID、时间、词序和重复。每批定稿后并发翻译，已验证的译文按 ID 或相同来源、时间和原文复用。模型服务短暂失败时保持已发布的双语前缀，续译不改动手动修正和录音。分句没有 50 词或 12 秒的硬拆分。
 
 ## 0.2.5 朗读、快捷键与语义断句
 

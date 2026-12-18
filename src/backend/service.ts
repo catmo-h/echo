@@ -137,16 +137,20 @@ async function awaitMain(){
    else send({event:'job',data:job});
   },workDir:join(dataDir,'processing'),mediaDir,
   translate:(value,context,signal)=>ai.translate(value,context,signal),
-  organize:async(rows,signal,id)=>{
+  verifyAudio:true,
+  protect:(rows,id)=>{
    const recorded=store.recordedCaptionIds(id);
    const start=Math.min(...rows.map(c=>c.start)),end=Math.max(...rows.map(c=>c.end)),ids=new Set(rows.map(c=>c.id));
    const previous=store.getVideo(id,c=>ids.has(c.id)||c.start<end&&c.end>start)?.captions||[];
-   return ai.organizeCaptions(retainProtectedCaptions(rows,previous,recorded),signal,recorded,event=>{
+   return retainProtectedCaptions(rows,previous,recorded);
+  },
+  organize:async(rows,signal,id,context)=>{
+   return ai.organizeCaptions(rows,signal,store.recordedCaptionIds(id),event=>{
     signal.throwIfAborted();
     runs.get(id)?.history.record('sentence-'+event.kind,event);
-   },AbortSignal.timeout(20000));
+   },undefined,context);
   },
-  translateBatch:async(values,context,signal)=>{const rows=values.map((value,i)=>({id:`caption-${i}`,start:i,end:i+1,text:value,translation:'',source:'automatic' as const}));return (await ai.translateBatch(rows,signal,context)).map(c=>c.translation);},
+  translateRows:(rows,context,signal,after)=>ai.translateBatch(rows,signal,context,after),
   fetchText:(url,signal)=>host<string>('fetchCaptions',[url],signal),
   onEvidence:(id,event)=>{const run=runs.get(id);if(!run)throw Error('找不到字幕处理任务。');run.history.record(event.stage,event.data);}
  });
@@ -388,7 +392,7 @@ async function awaitMain(){
    archive.record('final',record);store.saveVideo(record);send({event:'video',data:record});return record;
   },
   cancelJob:()=>{cancelOrganization();cancelCaptionRuns();},
-  dictionaryPronunciations:(term)=>dictionary.pronunciations(text(term,200)),
+  dictionaryPronunciations:(term)=>dictionary.recordings(text(term,200)),
   lookup:(term,c,context)=>ai.lookup(text(term,200),caption(c),text(context)),
   explain:(c,context)=>ai.explain(caption(c),text(context)),
   translate:(value,context='')=>ai.translate(text(value),text(context)),

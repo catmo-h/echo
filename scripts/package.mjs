@@ -91,7 +91,7 @@ try{
  if(mediaOnDemand){
   const setup=path.join(resources,'media-setup');
   await mkdir(setup);
-  for(const file of ['setup-media.mjs','transcribe-local.py','media-runtime.py']){
+  for(const file of ['setup-media.mjs','transcribe-local.py','media-runtime.py','proofread.py']){
    await cp(path.join(root,'scripts',file),path.join(setup,file));
   }
   const notices=path.join(resources,'licenses');
@@ -106,6 +106,7 @@ try{
   await copyMediaBundle(path.join(root,'.media'),media);
   await cp(path.join(root,'scripts','transcribe-local.py'),path.join(media,sourceManifest.worker));
   await cp(path.join(root,'scripts','media-runtime.py'),path.join(media,'media-runtime.py'));
+  await cp(path.join(root,'scripts','proofread.py'),path.join(media,'proofread.py'));
   if(!/^[A-Za-z0-9_./-]+$/.test(sourceManifest.python))throw new Error('Unexpected Python path in media manifest');
   await writeFile(path.join(media,sourceManifest.ytDlp),`#!/bin/sh\nMEDIA_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)\nexec "$MEDIA_DIR/${sourceManifest.python}" -I -B -m yt_dlp "$@"\n`);
   await chmod(path.join(media,sourceManifest.ytDlp),0o755);

@@ -132,16 +132,17 @@ export function mergeManualCaptions(next:Caption[],old:Caption[],edits?:Map<stri
 /** Match all batches in one run against the same saved set of finished translations. */
 export function completedTranslationMatcher(previous:Caption[]|undefined):(rows:Caption[])=>Caption[]{
  if(!previous?.length)return rows=>rows;
- const byId=new Map<string,Caption>(),byText=new Map<string,string>();
+ const byId=new Map<string,Caption>(),byOccurrence=new Map<string,string>();
+ const occurrence=(c:Caption)=>JSON.stringify([c.source,c.start,c.end,c.text]);
  for(const caption of previous){
   if(!caption.translation.trim()||caption.translationStale)continue;
   byId.set(caption.id,caption);
-  if(!byText.has(caption.text))byText.set(caption.text,caption.translation);
+  byOccurrence.set(occurrence(caption),caption.translation);
  }
  return rows=>rows.map(caption=>{
   if(caption.translation.trim()||caption.translationStale||caption.source==='manual')return caption;
   const saved=byId.get(caption.id);
-  const translation=saved?.text===caption.text?saved.translation:byText.get(caption.text);
+  const translation=saved?.text===caption.text?saved.translation:byOccurrence.get(occurrence(caption));
   return translation?{...caption,translation}:caption;
  });
 }

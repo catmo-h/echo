@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {AIService,type SentenceDiagnostic} from '../src/main/ai';
 import {CaptionService,parseCaptionText} from '../src/main/captions';
-import {joinCaptionWords,validateSentenceBoundaries,wordsForCaption,retainProtectedCaptions,readingSpanSeconds,DEFAULT_SENTENCE_LIMITS,splitReadableBoundary,sentenceLimits,separatePunctuatedSentences,exceedsSentenceLimit} from '../src/main/sentences';
+import {joinCaptionWords,validateSentenceBoundaries,wordsForCaption,retainProtectedCaptions,separatePunctuatedSentences} from '../src/main/sentences';
 import {LocalStore,validateVideo} from '../src/main/store';
 import type {AppSettings,Caption,CaptionWord,VideoRecord} from '../src/shared/types';
 
@@ -38,7 +38,7 @@ test('semantic boundaries preserve every source word and timestamp while replaci
   assert.deepEqual(input.words.map(({index,text,start,end}:any)=>({index,text,start,end})),words.map((w,index)=>({index,...w})));
   assert.equal(input.words[0].pause,null);assert.ok(Math.abs(input.words[1].pause-.3)<.00001);
   assert.ok(input.words.every((w:any)=>w.cueId==='raw'&&w.estimated===false&&w.endEstimated===false));
-  assert.deepEqual(input.readingLimits,DEFAULT_SENTENCE_LIMITS);
+  assert.equal(input.readingLimits,undefined);
   return provider({sentences:[{start:0,end:2},{start:3,end:5}]});
  });
  const result=await new AIService(()=>settings).organizeCaptions([original]);
@@ -52,22 +52,22 @@ test('boundary validation rejects gaps, duplicates, reordering, missing tails, t
 });
 
 test('semantic windows carry the unfinished last sentence without losing or duplicating tokens',async t=>{
- const words=Array.from({length:500},(_,i)=>({text:`w${i}`,start:i*.15,end:i*.15+.12}));const sizes:number[]=[];
+ const words=Array.from({length:1300},(_,i)=>({text:`w${i}`,start:i*.15,end:i*.15+.12}));const sizes:number[]=[];
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{
   const input=JSON.parse(JSON.parse(init.body).messages.at(-1).content),boundaries:{start:number;end:number}[]=[];sizes.push(input.words.length);let start=0;
   for(let i=0;i<input.words.length;i++)if(Number(input.words[i].text.slice(1))%50===49||i===input.words.length-1){boundaries.push({start,end:i});start=i+1;}
   return provider({sentences:boundaries});
  });
  const result=await new AIService(()=>settings).organizeCaptions([{...row(joinCaptionWords(words),0,500),words}]);
- assert.deepEqual(sizes,[240,240,100]);assert.equal(result.length,10);
+ assert.deepEqual(sizes,[640,640,640,640,100,100]);assert.equal(result.length,26);
  assert.ok(result.every(c=>c.words!.length===50));assert.deepEqual(result.flatMap(c=>c.words!),words);
 });
 
-test('oversized semantic results become bounded reading fragments and malformed boundaries retry only twice',async t=>{
+test('single sentences stay whole and malformed boundaries retry only twice',async t=>{
  let calls=0;
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{calls++;const input=JSON.parse(JSON.parse(init.body).messages.at(-1).content);return provider({sentences:[{start:0,end:input.words.length-1}]});});
  const result=await new AIService(()=>settings).organizeCaptions([row(Array.from({length:600},(_,i)=>`w${i}`).join(' '),0,100)]);
- assert.ok(result.every(c=>c.words!.length<=60&&readingSpanSeconds(c.words!,0,c.words!.length-1)<=15));
+ assert.equal(result.length,1);
  assert.deepEqual(result.flatMap(c=>c.words!.map(w=>w.text)),Array.from({length:600},(_,i)=>`w${i}`));assert.ok(calls<=8,`${calls} calls must remain bounded`);
  calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return provider({sentences:[{start:1,end:5}]});});
  await assert.rejects(new AIService(()=>settings).organizeCaptions([row('I like coffee She prefers tea')]),/连续覆盖/);assert.equal(calls,2);
@@ -81,31 +81,30 @@ test('a model grouping several explicit sentences cannot retain them as one para
  assert.deepEqual(result.flatMap(c=>c.words),wordsForCaption(input));
 });
 
-test('a legitimate long sentence gets reading fragments at clauses without losing any word or timing',async t=>{
+test('a legitimate long sentence survives review as a single learning unit without losing any word or timing',async t=>{
  const tokens='Although the weather was cold and the train was delayed we decided to wait at the station because our friends were coming to meet us and we had promised that we would stay there until they arrived and then we could travel together while discussing the plans for our next project and considering how each part would fit into the larger design because we wanted everyone to understand the reasons before making a decision'.split(' ');
  const words=tokens.map((text,i)=>({text,start:i*.3,end:i*.3+.25,cueId:`cue-${Math.floor(i/10)}`,endEstimated:false}));
  const input={...row(joinCaptionWords(words),0,words.at(-1)!.end),words};let calls=0;
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{calls++;const data=JSON.parse(JSON.parse(init.body).messages.at(-1).content);return provider({sentences:[{start:0,end:data.words.length-1}]});});
  const result=await new AIService(()=>settings).organizeCaptions([input]);
- assert.equal(calls,2,'Only this long span is retried once');assert.ok(result.length>1);
+ assert.equal(calls,2,'Semantic pass and independent boundary review');assert.equal(result.length,1);
  assert.deepEqual(result.flatMap(c=>c.words),words);
- assert.ok(result.every(c=>c.words!.length<=60&&c.end-c.start<=15.001));
- assert.ok(result.slice(1).some(c=>/^(and|because|while|until)\b/i.test(c.text)),'Fallback prefers an available clause start');
+ assert.ok(result[0].words!.length>50&&result[0].end-result[0].start>12);
 });
 
 test('one-word progress responses no longer require 261 calls for 500 words',async t=>{
  const words=Array.from({length:500},(_,i)=>({text:`w${i}`,start:i*.15,end:i*.15+.1}));let calls=0;
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{calls++;const data=JSON.parse(JSON.parse(init.body).messages.at(-1).content);return provider({sentences:data.words.length>1?[{start:0,end:0},{start:1,end:data.words.length-1}]:[{start:0,end:0}]});});
  const result=await new AIService(()=>settings).organizeCaptions([{...row(joinCaptionWords(words),0,75),words}]);
- assert.ok(calls<=8,`${calls} calls`);assert.deepEqual(result.flatMap(c=>c.words),words);assert.ok(result.every(c=>c.words!.length<=60));
+ assert.ok(calls<=8,`${calls} calls`);assert.deepEqual(result.flatMap(c=>c.words),words);assert.equal(result.length,2);
 });
 
-test('many overlong model spans share a bounded retry budget per window',async t=>{
+test('elapsed duration never overrides confirmed sentence boundaries',async t=>{
  const words=Array.from({length:240},(_,i)=>({text:`w${i}`,start:i*20,end:i*20+1}));let calls=0;
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{calls++;const data=JSON.parse(JSON.parse(init.body).messages.at(-1).content);return provider({sentences:Array.from({length:Math.ceil(data.words.length/2)},(_,i)=>({start:i*2,end:Math.min(i*2+1,data.words.length-1)}))});});
  const result=await new AIService(()=>settings).organizeCaptions([{...row(joinCaptionWords(words),0,4800),words}]);
- assert.equal(calls,3,'One window plus at most two targeted semantic retries');assert.deepEqual(result.flatMap(c=>c.words),words);
- assert.ok(result.every(c=>readingSpanSeconds(c.words!,0,c.words!.length-1)<=15));
+ assert.equal(calls,2,'One window and a single review');assert.deepEqual(result.flatMap(c=>c.words),words);
+ assert.ok(result.every(c=>c.words!.length===2&&c.end-c.start===21));
 });
 
 test('estimated display tails are evidence flags, not artificial hard-duration failures',async t=>{
@@ -114,8 +113,8 @@ test('estimated display tails are evidence flags, not artificial hard-duration f
  t.mock.method(globalThis,'fetch',async(_url:any,init:any)=>{request=JSON.parse(JSON.parse(init.body).messages.at(-1).content);return provider({sentences:[{start:0,end:0}]});});
  const result=await new AIService(()=>settings).organizeCaptions([{...row('Hello.',2,90),words}]);
  assert.equal(result.length,1);assert.deepEqual(result[0].words,words);assert.equal(request.words[0].endEstimated,true);
- assert.equal(readingSpanSeconds(words,0,0),0);
- assert.throws(()=>splitReadableBoundary([{...words[0],endEstimated:false}],{start:0,end:0},sentenceLimits()),/可信时间跨度/);
+ assert.equal(result[0].end,90);
+
 });
 
 test('sentence diagnostics record actual request/response/validation, are detached and fail closed on archive errors',async t=>{
@@ -126,7 +125,7 @@ test('sentence diagnostics record actual request/response/validation, are detach
  const result=await ai.organizeCaptions([row('Hello world.',0,1)],undefined,new Set(),event=>{events.push(structuredClone(event));if(event.response)(event.response as any).sentences=[];});
  assert.equal(result.length,1);assert.equal(defaults,0);
  assert.deepEqual(events.map(e=>e.kind),['request','response','validated','validated']);
- assert.equal(events.at(-1)!.reason,'reading-partition');
+ assert.equal(events.at(-1)!.reason,'sentence-partition');
  assert.equal(events[0].request!.system,actualBody.messages[0].content);assert.deepEqual(events[0].request!.input,JSON.parse(actualBody.messages[1].content));
  assert.doesNotMatch(JSON.stringify(events),/SYNTHETIC-SECRET|Authorization|apiBaseUrl|127\.0\.0\.1/);
  await assert.rejects(ai.organizeCaptions([row('Hello world.',0,1)],undefined,new Set(),()=>{throw Error('archive full');}),/archive full/);
@@ -188,7 +187,7 @@ test('punctuation post-filter preserves ellipses, numbered items, multi-dot abbr
  ]);
 });
 
-test('onset-only words keep pause null while exposing weak onsetGap/possiblePause cues, and a synthetic 8:55 span splits at clause comma',async t=>{
+test('onset-only words keep pause null while exposing weak onsetGap/possiblePause cues, and synthetic 8:55 span stays whole through the clause comma',async t=>{
  const onsetWords:CaptionWord[]=[
   {text:'First',start:533.0,end:533.3,endEstimated:true,cueId:'c0'},
   {text:'trust.',start:533.3,end:534.697,endEstimated:true,cueId:'c0'},
@@ -212,10 +211,9 @@ test('onset-only words keep pause null while exposing weak onsetGap/possiblePaus
   [542.897,'we'],[543.497,'paused'],[543.697,'for'],[544.097,'a'],[544.297,'look'],[544.697,'at'],[544.797,'the'],[545.097,'bridge,'],
   [545.897,'then'],[545.997,'crossed'],[546.197,'into'],[547.197,'the'],[547.297,'orchard'],[547.697,'where'],[547.797,'the'],[547.997,'trees'],[548.297,'stood'],[548.597,'quietly.']
  ].map(([start,text],i,arr)=>({text:text as string,start:start as number,end:i+1<arr.length?Math.max((start as number)+0.05,arr[i+1][0] as number):550.697,endEstimated:true,cueId:'c855'}));
- assert.equal(exceedsSentenceLimit(span855,{start:0,end:span855.length-1},DEFAULT_SENTENCE_LIMITS),true);
- const parts=splitReadableBoundary(span855,{start:0,end:span855.length-1},DEFAULT_SENTENCE_LIMITS);
- assert.equal(parts.length,2);
- assert.equal(joinCaptionWords(span855.slice(parts[0].start,parts[0].end+1)).endsWith('look at the bridge,'),true);
- assert.equal(joinCaptionWords(span855.slice(parts[1].start,parts[1].end+1)),'then crossed into the orchard where the trees stood quietly.');
- assert.deepEqual(parts.flatMap(b=>span855.slice(b.start,b.end+1)),span855);
+ t.mock.method(globalThis,'fetch',async()=>provider({sentences:[{start:0,end:span855.length-1}]}));
+ const result=await new AIService(()=>settings).organizeCaptions([{...row(joinCaptionWords(span855),534.697,550.697),words:span855}]);
+ assert.equal(result.length,1);
+ assert.deepEqual(result[0].words,span855);
+ assert.equal(result[0].end,550.697);
 });

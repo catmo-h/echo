@@ -5,10 +5,10 @@ export type CaptionSource = 'youtube' | 'bilibili' | 'tencent' | 'automatic' | '
 export interface ChromeProfile { id:string; name:string; isDefault:boolean; }
 export interface ChromeLoginResult { imported:number; skipped:number; status:string; }
 export interface ResolvedVideoMetadata { videoId:string; url:string; title:string; duration?:number; cid?:string; }
-export interface CaptionWord { text:string; start:number; end:number; estimated?:boolean; endEstimated?:boolean; joinLeft?:boolean; cueId?:string; }
+export interface CaptionWord { heardMark?:string; needsReview?:boolean; text:string; start:number; end:number; estimated?:boolean; endEstimated?:boolean; joinLeft?:boolean; cueId?:string; }
 export interface CaptionSourceTiming { start:number; end:number; words?:CaptionWord[]; }
 export interface CaptionOriginal { text:string; translation:string; start:number; end:number; source?:CaptionSource; words?:CaptionWord[]; sentenceVersion?:1; timingAdjusted?:boolean; userOffset?:number; sourceTiming?:CaptionSourceTiming; imported?:boolean; }
-export interface Caption { pendingOrganization?:boolean; words?:CaptionWord[]; sentenceVersion?:1; timingAdjusted?:boolean; userOffset?:number; sourceTiming?:CaptionSourceTiming; imported?:boolean; id:string; start:number; end:number; text:string; translation:string; source:CaptionSource; original?:CaptionOriginal; translationStale?:boolean; }
+export interface Caption { needsReview?:boolean; audioChecked?:boolean; pendingOrganization?:boolean; words?:CaptionWord[]; sentenceVersion?:1; timingAdjusted?:boolean; userOffset?:number; sourceTiming?:CaptionSourceTiming; imported?:boolean; id:string; start:number; end:number; text:string; translation:string; source:CaptionSource; original?:CaptionOriginal; translationStale?:boolean; }
 export interface CaptionSyncRequest { snapshotToken:string; captionIds:string[]; anchorCaptionId:string; targetTime:number; expected:Caption[]; duration?:number; }
 export interface VideoRecord { captionSourceComplete?:boolean; captionPreparedUntil?:number; captionLanguage?:'en'|'ja'; captionPipelineVersion?:2; captionRevisionId?:string; hasCaptionRollback?:boolean; lastCaptionSync?:{id:string;captionIds:string[];createdAt:number}; captionStatus?:'translating'|'ready'; id:string; url:string; title:string; captions:Caption[]; position:number; speed:number; subtitleMode:SubtitleMode; updatedAt:number; }
 export type VideoProgress = Pick<VideoRecord,'id'|'position'|'speed'|'subtitleMode'|'updatedAt'>;
@@ -112,6 +112,8 @@ export interface TingjuBridge {
  testSpeechModel(connection:ModelConnection,protocol:SpeechProtocol):Promise<ModelProbeResult>;
  exportModelProfiles(content:string):Promise<boolean>;
  importModelProfiles():Promise<string|null>;
+ dictionaryAccent?:'us'|'uk';
+ setDictionaryAccent?(accent:'us'|'uk'):Promise<void>;
  dictionaryPronunciations(term:string):Promise<DictionaryPronunciation[]>;
  lookup(term:string,caption:Caption,context:string):Promise<LookupResult>;
  explain(caption:Caption,context:string):Promise<Explanation>;

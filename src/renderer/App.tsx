@@ -188,8 +188,11 @@ function Learn({studio,speech,hidden,lookup,explain,edit,offset,sync,repair}:{st
   const revealEnglish=useCallback((target:Caption)=>studio.reveal(target,'english'),[studio.reveal]);
   const clickedText=useCallback((event:MouseEvent<HTMLDivElement>,target:Caption)=>{
     const text=window.getSelection()?.toString().trim();
+    if(text&&/^[a-z]+(?:['’-][a-z]+)*$/i.test(text)&&event.currentTarget.contains(window.getSelection()?.anchorNode??null)){
+      event.stopPropagation();setSelection(null);lookup(text,target);return;
+    }
     if(text){setSelection({term:text.slice(0,300),caption:target});event.stopPropagation();}
-  },[]);
+  },[lookup]);
   useEffect(()=>{setRangeStart(null);setRangeEnd(null);setFollowing(true);setSelection(null);},[studio.selectedId]);
   useEffect(()=>{
     if(!following||!activeRow.current||!transcript.current)return;
@@ -236,7 +239,7 @@ function Learn({studio,speech,hidden,lookup,explain,edit,offset,sync,repair}:{st
       {looping&&studio.learning.range&&<div className="loop-notice"><Repeat2 size={14}/>{studio.learning.range.kind==='sentence'?'单句循环':'片段循环'}　{timeLabel(studio.learning.range.start)} – {timeLabel(studio.learning.range.end)}<button onClick={studio.endLoop}><X size={13}/>退出循环</button></div>}
       <div className="current-caption">
         <div className="caption-topline">
-          <span className="caption-time"><span>当前句</span>{caption?timeLabel(caption.start):''}</span>
+          <span className="caption-time"><span>当前句</span>{caption?timeLabel(caption.start):''}{caption?.needsReview&&caption.source!=='manual'&&<span className="review-label" title={caption.words?.filter(w=>w.needsReview).map(w=>w.text).join(' ')}>待核对</span>}</span>
           <div className="subtitle-switch" aria-label="字幕显示方式">{([['both','双语'],['english','原文'],['chinese','中文'],['hidden','隐藏']] as const).map(([mode,label])=><button key={mode} className={studio.learning.subtitleMode===mode?'selected':''} onClick={()=>studio.setPrefs({subtitleMode:mode})}>{label}</button>)}</div>
         </div>
         {caption?<>

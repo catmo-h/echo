@@ -10,9 +10,9 @@ import { captionDisplayText, captionLanguage } from './captionDisplay';
 // Partial-caption events cross the native bridge as fresh objects. Compare all
 // caption fields, including originals used by edit/restore callbacks, so an
 // unchanged row can keep its rendered words without keeping stale edit data.
-const wordFields = ['text','start','end','estimated','endEstimated','joinLeft','cueId'] as const;
+const wordFields = ['text','start','end','estimated','endEstimated','joinLeft','cueId','needsReview','heardMark'] as const;
 const originalFields = ['text','translation','start','end','source','sentenceVersion','timingAdjusted','userOffset','imported'] as const;
-const captionFields = ['id',...originalFields,'translationStale','pendingOrganization'] as const;
+const captionFields = ['id',...originalFields,'translationStale','pendingOrganization','needsReview','audioChecked'] as const;
 const sameFields = <T,>(a:T,b:T,fields:readonly (keyof T)[]) => fields.every(key=>a[key]===b[key]);
 function sameWords(a:CaptionWord[]|undefined,b:CaptionWord[]|undefined):boolean {
   return a===b || !!a&&!!b&&a.length===b.length&&a.every((word,index)=>sameFields(word,b[index],wordFields));
@@ -57,6 +57,7 @@ const TranscriptRow = memo(function TranscriptRow({ caption: item, index, active
     <div className="row-meta">
       <button className="timestamp" onClick={() => jump(item)} title="从这句开始播放">{timeLabel(item.start)}</button>
       {item.source === 'manual' && <span className="caption-source">已修正</span>}
+      {item.needsReview && item.source!=='manual' && <span className="review-label">待核对</span>}
       {timing && <span className="caption-timing" title={timing.detail}>{timing.label}</span>}
       {active && <div className="row-tools">
         <button className={collected ? 'icon-button is-saved' : 'icon-button'} title={collected ? '取消收藏' : '收藏句子'} aria-label={collected ? '取消收藏句子' : '收藏句子'} onClick={() => toggleSaved(item)}><Bookmark size={14} fill={collected ? 'currentColor' : 'none'}/></button>

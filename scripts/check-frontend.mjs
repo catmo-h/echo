@@ -132,7 +132,7 @@ calls=await page.evaluate(()=>window.__calls);
 if(calls.filter(c=>c[0]==='bounds').at(-1)?.[1].visible!==false)throw Error('Native view not hidden behind modal');
 await page.waitForFunction(()=>window.__calls.some(call=>call[0]==='dictionary-play'&&call[1].endsWith('/us.mp3')));
 if(calls.filter(c=>c[0]==='player').at(-1)?.[1].type!=='pause')throw Error('Word pronunciation did not pause video');
-await page.getByRole('dialog').getByRole('button',{name:'播放词典英式发音',exact:true}).click();
+await page.getByRole('dialog').getByRole('button',{name:'播放英式发音',exact:true}).click();
 await page.waitForFunction(()=>window.__calls.some(call=>call[0]==='dictionary-play'&&call[1].endsWith('/uk.mp3')));
 await page.getByRole('button',{name:'关闭',exact:true}).click();
 // Native voice selection persists and sentence TTS is separate from video replay.
@@ -152,7 +152,7 @@ await page.waitForFunction(n=>window.__calls.filter(call=>call[0]==='player'&&['
 await page.evaluate(()=>{window.__lookupFail=true});
 await page.locator('.current-english .word').first().click();
 await page.getByText('测试：词义服务不可用',{exact:true}).waitFor();
-await page.getByRole('dialog').getByRole('button',{name:'播放词典美式发音',exact:true}).click();
+await page.getByRole('dialog').getByRole('button',{name:'播放美式发音',exact:true}).click();
 await page.waitForFunction(()=>window.__calls.filter(call=>call[0]==='dictionary-play'&&call[1].endsWith('/us.mp3')).length>=2);
 await page.getByRole('button',{name:'关闭',exact:true}).click();
 await page.evaluate(()=>{window.__lookupFail=false});

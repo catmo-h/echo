@@ -8,7 +8,18 @@ Echo 是面向中文用户的 macOS 精听软件，支持 YouTube、Bilibili 与
 
 ## 下载 macOS 版
 
-从 [GitHub Releases](https://github.com/catmo-h/echo/releases/latest) 下载应用 ZIP。适用于 Apple 芯片及 macOS 14 或更新版本。解压后将 Echo.app 拖入「应用程序」。首次使用自动字幕、音频识别或 Chrome 会话导入前，双击压缩包里的「安装媒体工具.command」，完成后重新打开 Echo。本地识别模型会在首次使用时下载。
+从 [GitHub Releases](https://github.com/catmo-h/echo/releases/latest) 下载应用 ZIP。适用于 Apple 芯片及 macOS 14 或更新版本。解压后将 Echo.app 拖入「应用程序」。首次使用自动字幕、音频识别或 Chrome 会话导入前，双击压缩包里的「安装媒体工具.command」，完成后重新打开 Echo。本地识别及原声校对模型会在首次使用时下载。若从旧版升级且媒体工具已安装，请再次运行新版安装脚本更新识别组件。
+
+## 0.3.14 分批原声校对与整句学习
+
+新课程按约三分钟发布双语字幕。每一批先多读约 15 秒，遇到没有说完的句子就再向后读。上一批结束于完整的句尾，已读但未发布的词留给下一批。已保存的旧课不会自动重排。要用新版流程重听已保存视频，可在字幕菜单选择「修复字幕来源与重复」。只选「按完整句整理」会沿用原有词和时间。
+
+- 有人工字幕时，保留底稿，只对缺少字幕的人声区间做本地识别。平台自动字幕按时间与本机 Whisper 结果对照，再复听分歧处的短片段。默认英文校对使用`small.en`（首次使用时下载），个人选择的其他非 tiny 模型沿用原设置。字幕有疑问时显示「待核对」，鼠标移到当前句的标签可看相关词。
+- 每个窗口根据内容选择短对话、多人轮流发言、已有标点或连续讲述的策略。模型初分后再复核相邻句，程序校验词序、出现次数和时间。完整长句可以在界面换行，仍可整句播放、收藏和跟读。
+- 短句处理借鉴 [Netflix 英文字幕规范的词组保护原则](https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide)和 [Deepgram 对语音停顿的处理](https://developers.deepgram.com/docs/understand-endpointing-interim-results/)。停顿是判断线索，只有语义连贯时才采用对应边界。没有为此增加在线语音服务。
+- 断句和翻译使用设置中选定的文字模型。翻译请求附带相邻原文，按字幕 ID 匹配结果，保留已通过检查的译文。视频原声校对在本机运行，仍需联网获取视频音频。首次准备增加了本地识别和模型复核时间。用户已选的无字幕在线识别服务仍按设置工作。
+
+开发验证可执行 `npm test`、`python3 tests/proofread_test.py`、`npm run build`、`node scripts/test-native.mjs` 和 `node scripts/check-frontend.mjs`。合成样例覆盖词序、跨批长句和重试等边界，真实视频仍要单独验收。
 
 ## 0.3.12 视频获取组件
 
@@ -27,7 +38,7 @@ Echo 的媒体工具包含 [yt-dlp 2026.12.12](https://github.com/yt-dlp/yt-dlp/
 
 ### 语音识别
 
-默认使用本地 Whisper。内置的 `tiny.en` 用于 YouTube 英语视频。Bilibili 和腾讯视频自动使用多语种 `tiny`。使用自定义识别程序时，在「高级设置」填写程序路径，在「设置语音识别」填写模型文件路径。
+默认使用本地 Whisper。`tiny.en` 用于 YouTube 英语视频，`small.en` 用于英文原声校对。Bilibili 和腾讯视频自动使用多语种 `tiny`。使用自定义识别程序时，在「高级设置」填写程序路径，在「设置语音识别」填写模型文件路径。
 
 在「识别服务」选择在线厂商和模型，填写该厂商的密钥。点「测试连接」会发送一段约 2.5 秒的内置合成音频，可能产生费用。实际使用在线识别时，视频音频会分段发送到所选服务。启用本机回退后，从第一个失败片段开始使用本地识别。点「完成」回到设置页，再点「保存设置」生效。取消和 Esc 会放弃这次弹窗内的修改。
 

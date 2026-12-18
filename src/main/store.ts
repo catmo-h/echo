@@ -30,7 +30,7 @@ function videoUrl(value:unknown,id:string){
 function validateWords(words:unknown):void {
   if(!Array.isArray(words)||!words.length||words.length>100000)invalid('逐词时间');
   let previous=-1;
-  for(const value of words){const w=object(value,'逐词时间');string(w.text,'逐词文本',20000,false);number(w.start,'逐词起点');number(w.end,'逐词终点');if(w.end<=w.start||w.start<previous)invalid('逐词时间范围');for(const flag of ['estimated','endEstimated','joinLeft'])if(w[flag]!==undefined&&typeof w[flag]!=='boolean')invalid('逐词时间精度');if(w.cueId!==undefined)string(w.cueId,'原字幕片段',256,false);previous=w.start;}
+  for(const value of words){const w=object(value,'逐词时间');string(w.text,'逐词文本',20000,false);number(w.start,'逐词起点');number(w.end,'逐词终点');if(w.end<=w.start||w.start<previous)invalid('逐词时间范围');for(const flag of ['estimated','endEstimated','joinLeft','needsReview'])if(w[flag]!==undefined&&typeof w[flag]!=='boolean')invalid('逐词时间精度');if(w.heardMark!==undefined&&(typeof w.heardMark!=='string'||!/[.?!。！？]/u.test(w.heardMark)||w.heardMark.length!==1))invalid('原声标点');if(w.cueId!==undefined)string(w.cueId,'原字幕片段',256,false);previous=w.start;}
 }
 function validateSourceTiming(value:unknown):void {
   const s=object(value,'来源时间');number(s.start,'来源字幕起点');number(s.end,'来源字幕终点');
@@ -58,6 +58,7 @@ function validateCaption(value:unknown):asserts value is Caption {
   const caption=object(value,'字幕');string(caption.id,'字幕标识',256,false);
   validateCaptionFields(caption,false);
   if(caption.original!==undefined)validateCaptionFields(object(caption.original,'原始字幕'),true);
+  for(const flag of ['needsReview','audioChecked','pendingOrganization'])if(caption[flag]!==undefined&&typeof caption[flag]!=='boolean')invalid('字幕复核状态');
   if(caption.translationStale!==undefined&&typeof caption.translationStale!=='boolean')invalid('翻译状态');
 }
 function validateProgress(value:unknown):asserts value is VideoProgress & Record<string,unknown> {

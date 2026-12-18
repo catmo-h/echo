@@ -772,3 +772,6 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px va
 .dictionary-audio > small { margin-left:8px; }
 .source-dot.tencent { background:#6e9274; }
 @media (max-width:1180px) { .player-time { margin-left:3px; font-size:12px; } .player-time small { font-size:11px; } .subtitle-switch button { padding:3px 7px; } }
+
+.review-label { color:var(--accent-strong); background:var(--marker); font-size:11px; font-weight:550; border-radius:4px; padding:2px 5px; white-space:nowrap; }
+.current-english, .current-translation, .transcript-text p { white-space:normal; overflow-wrap:anywhere; }

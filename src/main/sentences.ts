@@ -1,30 +1,8 @@
 import {createHash} from 'node:crypto';
 import type {Caption,CaptionWord} from '../shared/types';
 
-export interface SentenceBoundary {start:number;end:number}
-export interface SentenceLimits {softWords:number;softSeconds:number;hardWords:number;hardSeconds:number}
+export interface SentenceBoundary {start:number;end:number;mark?:string;commas?:number[];capitals?:number[]}
 export const MIN_SENTENCE_PAUSE_SECONDS=0.9;
-export const DEFAULT_SENTENCE_LIMITS:Readonly<SentenceLimits>=Object.freeze({softWords:24,softSeconds:7,hardWords:50,hardSeconds:12});
-export function sentenceLimits(patch:Partial<SentenceLimits>={}):SentenceLimits {
- const value={...DEFAULT_SENTENCE_LIMITS,...patch};
- if(![value.softWords,value.hardWords].every(v=>Number.isInteger(v)&&v>0)||![value.softSeconds,value.hardSeconds].every(v=>Number.isFinite(v)&&v>0)||value.softWords>value.hardWords||value.softSeconds>value.hardSeconds)throw new Error('阅读片段长度设置无效。');
- return value;
-}
-
-/** An estimated display tail is not evidence of a long spoken word. Start
- * anchors remain useful; an available following anchor bounds estimated ends. */
-export function readingSpanSeconds(words:readonly CaptionWord[],start:number,end:number):number {
- let latest=words[start].start;
- for(let i=start;i<=end;i++){
-  const word=words[i],estimatedEnd=word.endEstimated??word.estimated??false;
-  const endpoint=estimatedEnd?Math.min(word.end,i<end?words[i+1].start:word.start):word.end;
-  latest=Math.max(latest,word.start,endpoint);
- }
- return Math.max(0,latest-words[start].start);
-}
-export function exceedsSentenceLimit(words:readonly CaptionWord[],boundary:SentenceBoundary,limits:SentenceLimits):boolean {
- return boundary.end-boundary.start+1>limits.hardWords||readingSpanSeconds(words,boundary.start,boundary.end)>limits.hardSeconds+0.001;
-}
 
 const abbreviations=/^(?:Mr|Mrs|Ms|Dr|Prof|St|Ave|Blvd|Rd|Mt|Ft|vs|v|etc|al|Jr|Sr|Inc|Ltd|Co|Corp|Dept|Univ|Vol|No|Fig|Eq|Sec|Approx|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$/i;
 export function sentenceEnding(text:string):boolean {
@@ -45,75 +23,32 @@ export function separatePunctuatedSentences(words:readonly CaptionWord[],boundar
   const result:SentenceBoundary[]=[];let start=boundary.start,quoteDepth=0;
   for(let i=start;i<boundary.end;i++){
    quoteDepth=Math.max(0,quoteDepth+countQuoteDelta(words[i].text));
+   if(words[i+1].text==='>>'&&i+1<boundary.end){
+    result.push({start,end:i});start=i+1;quoteDepth=0;continue;
+   }
    if(!sentenceEnding(words[i].text))continue;
    let end=i;
    while(end<boundary.end&&/^[”’\])}」』）]+$/.test(words[end+1].text))end++;
    if(end===boundary.end)break;
    const nextWord=words[end+1].text;
    // Do not override the model when the next token begins with a lowercase continuation (e.g. "Yahoo! for") or inside a short unclosed quote.
-   if(/^["'“‘(\[]*[a-z]/.test(nextWord))continue;
-   if(quoteDepth>0&&i-start+1<DEFAULT_SENTENCE_LIMITS.softWords)continue;
+   if(/^["'“‘(\[]*[a-z]/.test(nextWord)&&!/[?？]["'”’)]*$/.test(words[i].text))continue;
+   if(quoteDepth>0)continue;
    result.push({start,end});start=end+1;i=end;quoteDepth=0;
   }
-  result.push({start,end:boundary.end});return result;
+  result.push({start,end:boundary.end});
+  return result.map(part=>{
+   const scoped:SentenceBoundary={...part};
+   if(part.end===boundary.end&&boundary.mark)scoped.mark=boundary.mark;
+   for(const key of ['commas','capitals'] as const){
+    const indices=boundary[key]?.filter(i=>i>=part.start&&i<=part.end);
+    if(indices?.length)scoped[key]=indices;
+   }
+   return scoped;
+  });
  });
 }
 
-const strongClauseStarts=/^(?:but|so|because|although|though|while|whereas|however|which|when|whenever|where|wherever|whether|if|unless|until|since|therefore|then|after|before|once|instead|otherwise|meanwhile)$/i;
-const coordClauseFollowers=/^(?:i|you|we|they|he|she|it|there|this|that|these|those|then|so|if|when|while|because|also|now|still|even|how|what|why|who|one|every|each|all|most|many|some|no|our|my|your|their|his|her|its|in|on|at|for|with|by|from|after|before|during|without|instead)$/i;
-function cutScore(words:readonly CaptionWord[],start:number,end:number,target:number):number {
- const current=words[end],next=words[end+1],afterNext=words[end+2],count=end-start+1;
- let score=-Math.abs(count-target)*1.4;
- const hasComma=/[,—–]["'”’)]*$/.test(current.text);
- if(sentenceEnding(current.text))score+=100;
- else if(/[;:]["'”’)]*$/.test(current.text))score+=50;
- else if(hasComma)score+=28;
- if(next){
-  const cleanNext=next.text.replace(/^["'“‘(]+|[,.;:!?]+$/g,'');
-  const cleanAfter=afterNext?.text.replace(/^["'“‘(]+|[,.;:!?]+$/g,'')||'';
-  const cleanAfterBase=cleanAfter.replace(/(?:'s|'re|'ve|'ll|'d|n't)$/i,'');
-  const twoWordClause=/^(?:even though|as soon|in order|so that|rather than|such that)$/i.test(`${cleanNext} ${cleanAfter}`);
-  const coordClause=/^(?:and|or)$/i.test(cleanNext)&&(hasComma||coordClauseFollowers.test(cleanAfterBase));
-  if(strongClauseStarts.test(cleanNext)||twoWordClause||coordClause)score+=25;
-  else if(/^that$/i.test(cleanNext)&&count>=8)score+=14;
-  if(!(current.endEstimated??current.estimated??false)){
-   score+=Math.min(30,Math.max(0,next.start-current.end)*30);
-  }else if(!current.estimated&&!next.estimated&&next.start-current.start>=1.1){
-   // Weak onset-gap cue when only word starts are measured; never treated as exact silence.
-   score+=Math.min(12,(next.start-current.start-0.8)*8);
-  }
-  if(current.cueId&&next.cueId&&current.cueId!==next.cueId)score+=4;
- }
- return score;
-}
-
-/** Last resort after semantic retry: cut only between immutable words, prefer
- * punctuation, pauses and clause starts near the soft reading target. */
-export function splitReadableBoundary(words:readonly CaptionWord[],boundary:SentenceBoundary,limits:SentenceLimits):SentenceBoundary[]{
- const result:SentenceBoundary[]=[];let start=boundary.start;
- while(start<=boundary.end){
-  const remaining={start,end:boundary.end};
-  if(!exceedsSentenceLimit(words,remaining,limits)){result.push(remaining);break;}
-  let maximum=start-1;
-  for(let end=start;end<=boundary.end&&end-start<limits.hardWords;end++){
-   if(readingSpanSeconds(words,start,end)>limits.hardSeconds+0.001)break;
-   maximum=end;
-  }
-  if(maximum<start)throw new Error('单个词的可信时间跨度过长，无法保留词时间并分成阅读片段。请先修正该词时间。');
-  let target=Math.min(limits.softWords,maximum-start+1);
-  for(let end=start;end<=maximum;end++)if(readingSpanSeconds(words,start,end)>=limits.softSeconds){target=Math.min(target,end-start+1);break;}
-  const minimum=start+Math.max(0,Math.min(3,target-1));
-  let chosen=Math.min(maximum,start+target-1),score=-Infinity;
-  for(let end=minimum;end<=maximum;end++){
-   // Avoid a one- or two-word tail when a slightly earlier safe cut exists.
-   const tail=boundary.end-end;
-   const value=cutScore(words,start,end,target)-(tail>0&&tail<3?20:0);
-   if(value>score){score=value;chosen=end;}
-  }
-  result.push({start,end:chosen});start=chosen+1;
- }
- return result;
-}
 export function captionTokens(text:string):string[] {
  return text.match(/[^\s。！？]+(?:[。！？]+[」』”’）]*)?|[。！？]+[」』”’）]*/gu)||[];
 }
@@ -156,11 +91,86 @@ export function validateSentenceBoundaries(value:unknown,count:number):SentenceB
  if(!Array.isArray(sentences)||!sentences.length||sentences.length>count)throw invalid();
  let next=0;
  for(const item of sentences){
-  if(!item||typeof item!=='object'||Array.isArray(item)||Object.keys(item).some(k=>!['start','end'].includes(k))||!Number.isInteger(item.start)||!Number.isInteger(item.end)||item.start!==next||item.end<item.start||item.end>=count)throw invalid();
+  if(!item||typeof item!=='object'||Array.isArray(item)||Object.keys(item).some(k=>!['start','end','mark','commas','capitals'].includes(k))||!Number.isInteger(item.start)||!Number.isInteger(item.end)||item.start!==next||item.end<item.start||item.end>=count)throw invalid();
+  if(item.mark!==undefined&&(typeof item.mark!=='string'||!/^([.?!。！？]|[!?]{2})?$/.test(item.mark)))throw invalid();
+  for(const indices of [item.commas,item.capitals]){
+   if(indices!==undefined&&(!Array.isArray(indices)||indices.length>count||indices.some(i=>!Number.isInteger(i)||i<item.start||i>item.end)))throw invalid();
+  }
   next=item.end+1;
  }
  if(next!==count)throw invalid();
  return sentences as SentenceBoundary[];
+}
+
+/** Convert model punctuation into a partition. The original text and times
+ * remain authoritative, including repeated words and untranslated names. */
+export function projectLines(lines:unknown,words:CaptionWord[],start=0,end=words.length-1):SentenceBoundary[]{
+ const invalid=()=>new Error('模型断句结果未连续覆盖全部原词，请重试。');
+ if(!Array.isArray(lines)||!lines.length||lines.length>end-start+1)throw invalid();
+ const core=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+ let at=start;
+ const result:SentenceBoundary[]=[];
+ for(const raw of lines){
+  if(typeof raw!=='string'||!raw.trim()||at>end)throw invalid();
+  const line=raw.replace(/&gt;/gi,'>').replace(/&lt;/gi,'<').replace(/&amp;/gi,'&').replace(/&(?:apos|#39);/gi,"'");
+  const b:SentenceBoundary={start:at,end:at};
+  const target=core(line);
+  let length=0,offset=0;
+  const chars=Array.from(line);
+  do{
+   if(at>end)throw invalid();
+   const original=words[at].text,token=core(original);
+   if(!target.startsWith(token,length))throw invalid();
+   if(!token){
+    if(!line.includes(original)&&original!=='>>')throw invalid();
+    if(line.includes(original))offset+=Array.from(original).length;
+   }else{
+    while(offset<chars.length&&!core(chars[offset]))offset++;
+    if(/^[A-Z]/.test(chars[offset]||'')&&/^[a-z]/.test(original))(b.capitals??=[]).push(at);
+    let n=0;
+    while(offset<chars.length&&n<token.length)n+=core(chars[offset++]).length;
+    if(chars[offset]===','&&length+token.length<target.length&&!/^,/.test(words[at+1]?.text||''))(b.commas??=[]).push(at);
+   }
+   length+=token.length;b.end=at++;
+  }while(length<target.length);
+  const mark=line.trim().match(/([.!?。！？])["'”’」』）)]*$/)?.[1];
+  if(mark)b.mark=mark;
+  result.push(b);
+ }
+ if(at!==end+1)throw invalid();
+ return result;
+}
+
+// Review edits replace whole adjacent spans. Coordinates are inclusive word
+// indices in the original request, so one edit cannot shift the next one.
+export function applyBoundaryReview(initial:SentenceBoundary[],reply:Record<string,unknown>,count:number,words?:CaptionWord[]):SentenceBoundary[]{
+ if(!Array.isArray(reply.edits)||reply.edits.length>initial.length)throw new Error('句界复核格式无效。');
+ const result:SentenceBoundary[]=[];let cursor=0;
+ for(const edit of reply.edits){
+  if(!edit||!Number.isInteger(edit.from)||!Number.isInteger(edit.to)||edit.from<cursor||edit.to<edit.from||edit.to>=initial.length)throw new Error('句界复核范围无效。');
+  const sentences=words&&edit.lines?projectLines(edit.lines,words,initial[edit.from].start,initial[edit.to].end):edit.sentences;
+  if(!Array.isArray(sentences)||!sentences.length||sentences[0]?.start!==initial[edit.from].start||
+    sentences.at(-1)?.end!==initial[edit.to].end)throw new Error('句界复核改变了原词范围。');
+  result.push(...initial.slice(cursor,edit.from),...sentences);cursor=edit.to+1;
+ }
+ return validateSentenceBoundaries({sentences:result.concat(initial.slice(cursor))},count);
+}
+
+// All surface changes are made here. No model-generated word or time is accepted.
+export function punctuatedWords(words:CaptionWord[],boundary:SentenceBoundary):CaptionWord[]{
+ const selected=words.slice(boundary.start,boundary.end+1);
+ const vocative=boundary.commas?.includes(boundary.start)||selected[0].text.endsWith(',');
+ const warning=vocative&&/^(?:don't|stop|watch|beware|run|hurry)$/i.test(selected[1]?.text||'');
+ const mark=warning&&boundary.mark==='.'?'!':boundary.mark;
+ return selected.map((word,i)=>{
+  const index=boundary.start+i;
+  let text=word.text;
+  if(boundary.capitals?.includes(index)||(i===0&&boundary.mark))text=text.replace(/^([“"'(]*)([a-z])/,(_,quote,letter)=>quote+letter.toUpperCase());
+  if(index===boundary.end&&mark&&!/[\]】]$/.test(text)){
+   if(!sentenceEnding(text)||/[?!！？]/.test(mark))text=text.replace(/[,，;:。.!?！？]*(["'”’」』）)]*)$/,mark+'$1');
+  }else if(boundary.commas?.includes(index)&&!/[.,;:!?，。！？]$/.test(text))text+=',';
+  return text===word.text?word:{...word,text};
+ });
 }
 
 export function sentenceFromWords(words:CaptionWord[],source:Caption['source'],previous:Caption[]):Caption{
@@ -169,7 +179,7 @@ export function sentenceFromWords(words:CaptionWord[],source:Caption['source'],p
  const old=previous.find(c=>c.text===text&&c.start===start&&c.end===end&&c.source===source);
  if(old)return {...structuredClone(old),words:structuredClone(words),sentenceVersion:1};
  const digest=createHash('sha256').update(JSON.stringify([source,words])).digest('hex').slice(0,24);
- return {id:`s1-${digest}`,start,end,text,translation:'',source,words:structuredClone(words),sentenceVersion:1};
+ return {...(words.some(w=>w.needsReview)?{needsReview:true}:{}),id:`s1-${digest}`,start,end,text,translation:'',source,words:structuredClone(words),sentenceVersion:1};
 }
 
 /** Never restructure a corrected/recorded span, including any legacy overlapping row. */

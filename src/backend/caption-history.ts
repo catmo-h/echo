@@ -6,14 +6,14 @@ import {isVideoId,videoURL} from '../shared/video';
 import type {Caption,CaptionSourceTiming,CaptionWord,VideoRecord} from '../shared/types';
 
 function pick(value:any,keys:string[]):any{return Object.fromEntries(keys.filter(key=>value?.[key]!==undefined).map(key=>[key,value[key]]));}
-function wordSnapshot(w:CaptionWord):CaptionWord{return pick(w,['text','start','end','estimated','endEstimated','joinLeft','cueId']);}
+function wordSnapshot(w:CaptionWord):CaptionWord{return pick(w,['text','start','end','estimated','endEstimated','joinLeft','cueId','needsReview','heardMark']);}
 function sourceTimingSnapshot(s:CaptionSourceTiming):CaptionSourceTiming{
  const result=pick(s,['start','end']);
  if(s.words)result.words=s.words.map(wordSnapshot);
  return result;
 }
 function captionSnapshot(c:Caption):Caption {
- const result=pick(c,['id','start','end','text','translation','source','sentenceVersion','timingAdjusted','userOffset','imported','translationStale','pendingOrganization']);
+ const result=pick(c,['id','start','end','text','translation','source','sentenceVersion','timingAdjusted','userOffset','imported','translationStale','pendingOrganization','needsReview','audioChecked']);
  if(c.words)result.words=c.words.map(wordSnapshot);
  if(c.sourceTiming)result.sourceTiming=sourceTimingSnapshot(c.sourceTiming);
  if(c.original){

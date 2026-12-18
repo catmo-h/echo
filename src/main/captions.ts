@@ -1,16 +1,17 @@
 import {spawn, type ChildProcess} from 'node:child_process';
 import {Readable} from 'node:stream';
 import {setTimeout as delay} from 'node:timers/promises';
-import {access, mkdir, mkdtemp, open, readFile, readdir, rm, stat} from 'node:fs/promises';
+import {access, mkdir, mkdtemp, open, readFile, readdir, rm, stat, writeFile} from 'node:fs/promises';
 import {constants} from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import type {AppSettings, Caption, CaptionJob, CaptionSource, CaptionTrack, Dependencies, ResolvedVideoMetadata} from '../shared/types';
+import type {AppSettings, Caption, CaptionJob, CaptionSource, CaptionTrack, CaptionWord, Dependencies, ResolvedVideoMetadata} from '../shared/types';
 import {parseVideoKey,videoURL} from '../shared/video';
 import {resolveBilibiliVideo} from './bilibili';
 import {completedTranslationMatcher} from '../backend/caption-progress';
-import {CAPTION_WINDOW_SECONDS,captionWindows,closesCaptionWindow} from './caption-windows';
-import {DEFAULT_SENTENCE_LIMITS} from './sentences';
+import {CAPTION_WINDOW_SECONDS,CAPTION_LOOKAHEAD_SECONDS,captionWindows,closesCaptionWindow,readThrough,residualWords,publicationCount,fixedSentence,unpublishedPart} from './caption-windows';
+import type {SentenceContext} from './ai';
+import {wordsForCaption,sentenceFromWords} from './sentences';
 import {transcribeGemini} from './online-asr';
 import {requestTimedTranscription} from './speech-providers';
 import {speechConnection} from '../shared/model-settings';
@@ -37,7 +38,10 @@ export interface CaptionServiceOptions {
  mediaDir?:string;
  translate:(text:string,context?:string,signal?:AbortSignal)=>Promise<string>;
  translateBatch?:(texts:string[],context?:string,signal?:AbortSignal)=>Promise<string[]>;
- organize?:(captions:Caption[],signal:AbortSignal,videoId:string)=>Promise<Caption[]>;
+ translateRows?:(rows:Caption[],context:string,signal:AbortSignal,after:string)=>Promise<Caption[]>;
+ verifyAudio?:boolean;
+ protect?:(captions:Caption[],videoId:string)=>Caption[];
+ organize?:(captions:Caption[],signal:AbortSignal,videoId:string,context:SentenceContext)=>Promise<Caption[]>;
  fetchText?:(url:string,signal:AbortSignal)=>Promise<string>;
  fetchImpl?:typeof fetch;
  /** Transcript provenance only. Never pass cookies, signed URLs or credentials. */
@@ -121,7 +125,7 @@ export class CaptionService {
   const timer=setTimeout(()=>{if(child.exitCode!==null||child.signalCode!==null)return;try{process.platform==='win32'?child.kill('SIGKILL'):process.kill(-child.pid!,'SIGKILL');}catch{}},1500);timer.unref();
  }
  private async manifest():Promise<MediaManifest|undefined>{
-  const candidates=[this.options.mediaDir,process.env.TINGJU_MEDIA_DIR,path.join(process.cwd(),'.media')].filter((v):v is string=>!!v);
+  const candidates=[this.options.mediaDir||process.env.TINGJU_MEDIA_DIR||path.join(process.cwd(),'.media')].filter((v):v is string=>!!v);
   for(const candidate of candidates){try{const d=JSON.parse(await readFile(path.join(candidate,'manifest.json'),'utf8'));if(d.version===1){for(const field of ['python','ytDlp','ffmpeg','worker','modelDir'])d[field]=path.resolve(candidate,d[field]);return d;}}catch{}}
   return undefined;
  }
@@ -503,37 +507,88 @@ export class CaptionService {
    }
   },onChunk);
  }
+ /** One decoder per job. The file is private to this job, consumed in
+  * bounded PCM slices, and removed on every exit including cancellation. */
+ private platformReader(dir:string,run:RunningJob){
+  const settings=this.options.getSettings();
+  let decoding:Promise<void>|undefined,finished=false,failure:unknown;
+  const pcm=path.join(dir,'verification.pcm');
+  const job=path.join(dir,'verification.json'),output=path.join(dir,'verified.json');
+  const read=async(rows:Caption[],from:number,until:number):Promise<Caption[]>=>{
+   checkAbort(run);
+   const t=await this.tools(),manifest=t.manifest;
+   const words=rows.flatMap(wordsForCaption);
+   const manual=rows[0].source!=='automatic';
+   const markUnverified=()=>{
+    this.emit(run,'本机校对工具不可用，原文已标为待核对');
+    return rows.map(c=>({...c,audioChecked:true,needsReview:true,words:wordsForCaption(c).map(w=>({...w,needsReview:true}))}));
+   };
+   if(!manifest||!t.ffmpeg||!t.ytDlp||!await exists(path.dirname(manifest.worker)))return markUnverified();
+   if(!decoding){
+    const source:MediaStage={command:t.ytDlp,downloader:t.downloader,label:'下载原声',
+     args:[...this.downloaderArgs(settings,t.prefix),'-f',parseVideoKey(run.job.videoId)?.provider==='youtube'?'bestaudio[language^=en]/bestaudio/best':'bestaudio/best','--max-filesize','2G','-o','-','--',videoURL(run.job.videoId)]};
+    const decode:MediaStage={command:t.ffmpeg,label:'解码原声',args:['-nostdin','-hide_banner','-loglevel','error','-i','pipe:0','-map','0:a:0','-ar','16000','-ac','1','-c:a','pcm_s16le','-f','s16le','-y',pcm]};
+    decoding=this.pipeMedia([source,decode],run,()=>{}).catch(error=>{failure=error;}).finally(()=>{finished=true;});
+   }
+   this.emit(run,manual?'正在检查原声中缺少字幕的片段':'正在用本地 Whisper 对照原声',.35);
+   while(!finished){
+    checkAbort(run);
+    if((await stat(pcm).catch(()=>({size:0}))).size>=Math.ceil(until*32000))break;
+    await delay(100,undefined,{signal:run.controller.signal});
+   }
+   checkAbort(run);
+   if(failure)throw failure;
+   const available=(await stat(pcm)).size/32000;
+   if(available<=from||until<=from)throw new Error('原声音频未覆盖这一批字幕，已保留上次进度。');
+   const language=parseVideoKey(run.job.videoId)?.provider==='youtube'?'en':'auto';
+   const start=Math.max(0,from),end=Math.min(available,until);
+   await writeFile(job,JSON.stringify({manual,words,start,end}),{mode:0o600});
+   const args=this.localWorkerArgs(manifest,settings,language,pcm,output);
+   await this.run(manifest.python,[...args,'--proofread',job],run);
+   checkAbort(run);
+   const result=JSON.parse(await readFile(output,'utf8'));
+   const verified:CaptionWord[]=result.words;
+   if(!Array.isArray(verified)||!verified.length||verified.some((w,i)=>!w||typeof w.text!=='string'||!w.text.trim()||
+     !Number.isFinite(w.start)||!Number.isFinite(w.end)||w.start<0||w.end<=w.start||i>0&&verified[i-1].start>w.start)){
+    throw new Error('原声校对没有返回有序的逐词时间，已保留上次进度。');
+   }
+   this.evidence(run,'parsed',{route:'local-proofread',manual,start,end,...result});
+   const staged=sentenceFromWords(verified,rows[0].source,[]);
+   delete staged.sentenceVersion;
+   return [{...staged,pendingOrganization:true,audioChecked:true}];
+  };
+  return {read,close:async()=>{if(decoding){for(const child of run.children)this.kill(child);await decoding;}}};
+ }
+
+ private async organizeWindow(rows:Caption[],run:RunningJob,context:SentenceContext):Promise<Caption[]>{
+  const grouped:Caption[]=[];let pending:Caption[]=[];
+  const flush=async()=>{
+   if(!pending.length)return;
+   this.emit(run,'正在按语义断句并复核相邻句子',.63);
+   grouped.push(...await this.options.organize!(pending,run.controller.signal,run.job.videoId,context));
+   checkAbort(run);pending=[];
+  };
+  for(const row of rows){
+   if(fixedSentence(row)){await flush();grouped.push(row);}
+   else if(row.source==='automatic'&&!row.imported&&row.words?.some(w=>w.end-w.start>12)){
+    // A long silence attached to one ASR token is an uncertain end, never a sentence cut.
+    pending.push({...row,words:row.words.map(w=>w.end-w.start>12?{...w,endEstimated:true}:w)});
+   }else pending.push(row);
+  }
+  await flush();
+  if(!grouped.length)throw new Error('整理后没有可用字幕，请重试。');
+  return grouped.map(({pendingOrganization,audioChecked,...row})=>row);
+ }
+
  private async prepareWindow(
-  window:Caption[],run:RunningJob,organize:boolean,completed:Caption[],reuseTranslations:(rows:Caption[])=>Caption[],
-  checkpoint:(rows:Caption[])=>void
+  window:Caption[],run:RunningJob,completed:Caption[],tail:Caption[],checkpoint:(rows:Caption[])=>void
  ):Promise<Caption[]> {
   const signal=run.controller.signal;
   checkAbort(run);
-  if(organize&&this.options.organize){
-   this.emit(run,'正在按完整句子整理字幕',0.71);
-   const grouped:Caption[]=[];let pending:Caption[]=[];
-   const flush=async()=>{
-    if(!pending.length)return;
-    grouped.push(...await this.options.organize!(pending,signal,run.job.videoId));
-    checkAbort(run);pending=[];
-   };
-   for(const row of window){
-    if(row.translation.trim()||row.translationStale||row.source==='manual'||row.timingAdjusted||row.sentenceVersion===1){
-     await flush();
-     grouped.push(row);
-    }else if(row.source==='automatic'&&!row.imported&&row.words?.some(w=>w.end-w.start>DEFAULT_SENTENCE_LIMITS.hardSeconds)){
-     // ASR can give one token a silence tail longer than a readable sentence.
-     // Keep its reported timestamps but treat that end as an estimate.
-     pending.push({...row,words:row.words.map(w=>w.end-w.start>DEFAULT_SENTENCE_LIMITS.hardSeconds?{...w,endEstimated:true}:w)});
-    }else pending.push(row);
-   }
-   await flush();
-   window=reuseTranslations(grouped).map(({pendingOrganization,...row})=>row);
-  }
   if(!window.length)throw Error('整理后没有可用字幕，请重试。');
   checkpoint(window);
   const pending=window.map((row,index)=>({row,index})).filter(({row})=>!row.translation.trim()&&!row.translationStale);
-  const batchSize=this.options.translateBatch?TRANSLATION_BATCH:1;
+  const batchSize=this.options.translateRows||this.options.translateBatch?TRANSLATION_BATCH:1;
   let cursor=0,translated=0,failed=false;
   const worker=async()=>{
    while(!failed&&cursor<pending.length){
@@ -542,7 +597,15 @@ export class CaptionService {
     const index=batch[0].index,prior=window.slice(Math.max(0,index-2),index);
     const context=[...completed.slice(-2),...prior].slice(-2).map(c=>c.text).join(' ');
     try{
-     const translations=this.options.translateBatch
+     const next=batch.at(-1)!.index+1;
+     const after=window.slice(next,next+2).concat(tail.slice(0,2)).slice(0,2).map(c=>c.text).join(' ').slice(0,1200);
+     const translations=this.options.translateRows
+      ?await this.options.translateRows(batch.map(b=>b.row),context,signal,after).then(rows=>{
+       const byId=new Map(rows.map(c=>[c.id,c]));
+       if(byId.size!==batch.length||rows.length!==batch.length)throw new Error('翻译编号不完整。');
+       return batch.map(({row})=>{const translated=byId.get(row.id);if(translated?.text!==row.text)throw new Error('待翻译的原文已变更。');return translated.translation;});
+      })
+      :this.options.translateBatch
       ?await this.options.translateBatch(batch.map(({row})=>row.text),context,signal)
       :[await this.options.translate(batch[0].row.text,context,signal)];
      checkAbort(run);
@@ -561,7 +624,7 @@ export class CaptionService {
  async prepare(videoId:string,force=false,resumeCaptions?:Caption[],sourceComplete=true,published?:{captions:Caption[];until:number}):Promise<Caption[]>{
   const ref=parseVideoKey(videoId);if(!ref)throw new Error('视频编号无效');
   this.cancel();const run:RunningJob={job:{id:randomUUID(),videoId,status:'running',stage:'正在读取字幕'},controller:new AbortController(),children:new Set()};this.active=run;
-  let dir:string|undefined;
+  let dir:string|undefined,reader:ReturnType<CaptionService['platformReader']>|undefined;
   try{
    await mkdir(this.options.workDir,{recursive:true});dir=await mkdtemp(path.join(this.options.workDir,'captions-'));this.emit(run,'正在读取字幕',0.02);
    let captions:Caption[]=!force&&sourceComplete&&resumeCaptions?.length?structuredClone(resumeCaptions):[];
@@ -574,35 +637,102 @@ export class CaptionService {
    let prepared=completed.length?published!.until:0;
    let recoveredThrough=prepared;
    const oldTail=!force&&!sourceComplete?resumeCaptions?.filter(c=>!publishedIds.has(c.id)&&c.end>prepared)||[]:[];
-   const remaining=(rows:Caption[])=>rows.filter(c=>!publishedIds.has(c.id)&&(prepared===0||c.end>prepared+0.001));
+   const remaining=(rows:Caption[])=>rows.filter(c=>!publishedIds.has(c.id)&&(prepared===0||c.end>prepared+0.001))
+    .flatMap(row=>sourceComplete?[row]:unpublishedPart(row,prepared));
    const validateTimeline=(rows:Caption[])=>{
     // Bili's part metadata reports duration in whole seconds.
     if(metadata?.duration&&rows.some(c=>c.start>=metadata.duration!+1||c.end>metadata.duration!+2)){
      throw new Error('字幕时间超出当前 Bilibili 分 P 的时长，请重新生成或导入对应分 P 的字幕。');
     }
    };
-   const markPending=(rows:Caption[])=>rows.map(c=>c.sentenceVersion||c.translation.trim()?c:{...c,pendingOrganization:true});
-   const consume=async(raw:Caption[],tail:Caption[],complete:boolean,organize:boolean,progress?:number)=>{
-    const end=raw.at(-1)!.end;
-    validateTimeline(raw);
-    const checkpoint=(rows:Caption[])=>{
-     checkAbort(run);
-     if(!this.options.onCheckpoint)return;
-     const unseen=complete?[]:oldTail.filter(c=>c.start>=recoveredThrough);
-     this.options.onCheckpoint(videoId,structuredClone([...completed,...rows,...tail,...unseen]),complete,prepared);
-    };
-    const staged=organize&&this.options.organize?markPending(raw):raw;
-    if(staged!==raw)checkpoint(staged);
-    const window=await this.prepareWindow(staged,run,organize,completed,reuseTranslations,checkpoint);
-    validateTimeline(window);
-    completed.push(...window);
-    prepared=Math.max(prepared,end);
+   const markPending=(rows:Caption[])=>rows.map(c=>fixedSentence(c)?c:{...c,pendingOrganization:true});
+   const buffer:Caption[]=[];
+   let horizon=prepared+CAPTION_WINDOW_SECONDS+CAPTION_LOOKAHEAD_SECONDS;
+   let verifiedUntil=prepared;
+   const checkpoint=(rows:Caption[],complete:boolean)=>{
     checkAbort(run);
-    checkpoint([]);
+    if(!this.options.onCheckpoint)return;
+    const unseen=complete?[]:oldTail.filter(c=>c.start>=recoveredThrough);
+    this.options.onCheckpoint(videoId,structuredClone([...completed,...rows,...unseen]),complete,prepared);
+   };
+   const publish=async(rows:Caption[],tail:Caption[],complete:boolean)=>{
+    validateTimeline(rows);
+    const seen=new Set<string>();
+    for(const row of rows){
+     if(publishedIds.has(row.id)||seen.has(row.id))throw Error('批次接缝包含重复句，已保留上批字幕。');
+     seen.add(row.id);
+    }
+    if(!rows.length||rows[0].start<(completed.at(-1)?.start??0))throw Error('批次接缝顺序无效，已保留上批字幕。');
+    const window=await this.prepareWindow(rows,run,completed,tail,part=>checkpoint([...part,...tail],complete));
+    checkAbort(run);
+    completed.push(...window);
+    for(const c of window)publishedIds.add(c.id);
+    prepared=Math.max(prepared,...window.map(c=>c.end));
+    horizon=prepared+CAPTION_WINDOW_SECONDS+CAPTION_LOOKAHEAD_SECONDS;
+    checkpoint(tail,complete);
     this.options.onPartial?.(videoId,structuredClone(completed),complete,prepared);
     const minutes=Math.floor(prepared/60).toString().padStart(2,'0');
     const seconds=Math.floor(prepared%60).toString().padStart(2,'0');
-    this.emit(run,`字幕已准备到 ${minutes}:${seconds}`,progress);
+    this.emit(run,`字幕已准备到 ${minutes}:${seconds}`,complete?completed.length/(completed.length+tail.length):undefined);
+   };
+   // Both platform tracks and streaming ASR use this queue. The uncommitted
+   // lookahead is always a suffix of the proofread words, never a second copy.
+   const drain=async(complete:boolean,platform:boolean)=>{
+    while(buffer.length){
+     checkAbort(run);
+     const target=prepared+CAPTION_WINDOW_SECONDS;
+     const last=buffer.at(-1)!;
+     if(!complete&&(last.end<horizon||!last.words&&last.start<horizon&&!closesCaptionWindow(last,target)))return;
+     if(fixedSentence(buffer[0])){
+      const end=buffer.findIndex(c=>!fixedSentence(c));
+      const fixed=buffer.slice(0,end<0?undefined:end);
+      const batch=captionWindows(fixed,CAPTION_WINDOW_SECONDS,prepared)[0];
+      buffer.splice(0,batch.length);await publish(batch,buffer,complete);continue;
+     }
+     if(buffer[0].start>=horizon)horizon=buffer[0].start+CAPTION_LOOKAHEAD_SECONDS;
+     let [source,tail]=readThrough(buffer,horizon);
+     const atEnd=complete&&!tail.length;
+     validateTimeline(source);
+     checkpoint([...source,...tail],complete);
+     if(platform&&reader){
+      const pending=source.findIndex(c=>!fixedSentence(c)&&!c.audioChecked&&!c.imported);
+      if(pending!==-1){
+       const checked=source.slice(0,pending);
+       let rest=source.slice(pending);
+       const first=rest[0].start;
+       if(pending)verifiedUntil=Math.max(verifiedUntil,source[pending-1].end);
+       // A long silence or a resumed draft does not require an unbounded decode.
+       let from=Math.max(verifiedUntil,first-200,0);
+       while(rest.length){
+        if(fixedSentence(rest[0])||rest[0].audioChecked||rest[0].imported){
+         const preserved=rest.shift()!;checked.push(preserved);from=Math.max(from,preserved.end);continue;
+        }
+        from=Math.max(from,rest[0].start-200);
+        const breakAt=rest.findIndex(c=>fixedSentence(c)||c.audioChecked||c.imported);
+        const end=Math.min(from+240,horizon,tail[0]?.start??Infinity,breakAt<0?Infinity:rest[breakAt].start);
+        const [slice,left]=readThrough(rest.slice(0,breakAt<0?undefined:breakAt),end);
+        if(!slice.length)throw Error('原声校对的时间范围无效。');
+        const acousticEnd=Math.min(end,left[0]?.start??Infinity);
+        checked.push(...await reader.read(slice,from,acousticEnd));
+        rest=left.concat(breakAt<0?[]:rest.slice(breakAt));from=acousticEnd;
+       }
+       verifiedUntil=from;source=checked;
+      }
+     }
+     source=this.options.protect?.(source,videoId)??source;
+     checkpoint([...source,...tail],complete);
+     const context={before:completed.slice(-2).map(c=>c.text).join(' '),after:tail[0]?.text.slice(0,280)||'',hasMore:!atEnd};
+     const grouped=await this.organizeWindow(source,run,context);
+     const take=publicationCount(grouped,target,atEnd,tail[0],source.at(-1)?.words?.at(-1));
+     if(!take){
+      buffer.splice(0,buffer.length,...source,...tail);
+      horizon+=CAPTION_LOOKAHEAD_SECONDS;
+      continue;
+     }
+     const suffix=residualWords(source,grouped,take);
+     buffer.splice(0,buffer.length,...suffix,...tail);
+     await publish(reuseTranslations(grouped.slice(0,take)),buffer,complete);
+    }
    };
    let streamed=false;
    if(!captions.length){
@@ -622,21 +752,16 @@ export class CaptionService {
    if(!captions.length)captions=await this.downloadCaptions(videoId,dir,run);
    if(!captions.length){
     this.emit(run,'未取得可用原文字幕，正在准备语音识别',0.11);
-    const buffer:Caption[]=[];
-    let scan=0,received=0;
+    let received=0;
     const accept=async(rows:Caption[],final=false)=>{
-     checkAbort(run);
-     received+=rows.length;
+     checkAbort(run);received+=rows.length;
      if(rows.length)recoveredThrough=Math.max(recoveredThrough,rows.at(-1)!.end);
-     buffer.push(...reuseTranslations(remaining(rows)));
-     while(scan<buffer.length){
-      const isLast=scan===buffer.length-1;
-      const closes=closesCaptionWindow(buffer[scan],prepared+CAPTION_WINDOW_SECONDS,buffer[scan+1]);
-      if(!closes&&!final&&isLast)return; // Wait for the next cue to measure a pause.
-      scan++;
-      if(!closes&&!(final&&isLast))continue;
-      const window=buffer.splice(0,scan);scan=0;
-      await consume(window,buffer,final,true);
+     buffer.push(...markPending(remaining(rows)));
+     if(this.options.organize)await drain(final,false);
+     else {
+      const windows=captionWindows(buffer,CAPTION_WINDOW_SECONDS,prepared);
+      if(!final&&windows.at(-1)?.at(-1)!.end!<prepared+CAPTION_WINDOW_SECONDS)windows.pop();
+      for(const window of windows){buffer.splice(0,window.length);await publish(reuseTranslations(window),buffer,final);}
      }
     };
     captions=await this.transcribe(videoId,dir,run,accept,prepared);
@@ -646,14 +771,19 @@ export class CaptionService {
    checkAbort(run);
    validateTimeline(captions);
    if(!streamed){
-    const raw=reuseTranslations(remaining(captions));
-    const organize=!resumeCaptions?.length||force||!sourceComplete||raw.some(c=>c.pendingOrganization);
-    const windows=captionWindows(raw,CAPTION_WINDOW_SECONDS,prepared);
-    let consumed=0;
-    for(let index=0;index<windows.length;index++){
-     const window=windows[index];consumed+=window.length;
-     const tail=raw.slice(consumed);
-     await consume(window,organize&&this.options.organize?markPending(tail):tail,true,organize,0.72+(index+1)/windows.length*0.27);
+    const raw=remaining(captions);
+    const organize=!!this.options.organize&&(!resumeCaptions?.length||force||!sourceComplete||raw.some(c=>c.pendingOrganization));
+    if(organize){
+     if(this.options.verifyAudio)reader=this.platformReader(dir,run);
+     buffer.push(...markPending(raw));
+     await drain(true,true);
+    }else{
+     const ready=reuseTranslations(raw);
+     let consumed=0;
+     for(const window of captionWindows(ready,CAPTION_WINDOW_SECONDS,prepared)){
+      consumed+=window.length;
+      await publish(window,ready.slice(consumed),true);
+     }
     }
    }
    checkAbort(run);
@@ -670,6 +800,7 @@ export class CaptionService {
   }finally{
    if(this.active===run)this.active=undefined;
    for(const child of run.children)this.kill(child);
+   await reader?.close();
    // A cancelled process may briefly retain a file handle; cleanup is best-effort and local to this job.
    if(dir)await rm(dir,{recursive:true,force:true}).catch(()=>{});
   }

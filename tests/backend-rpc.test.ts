@@ -456,7 +456,7 @@ test('new imports use semantic boundaries, remain replaceable by later source re
  const requests:string[]=[];
  const mock=await sentenceProvider((data,reply)=>{
   if(data.words){
-   requests.push('boundaries');
+   requests.push(data.draft?'review':'boundaries');
    reply(data.words.length===3?{sentences:[{start:0,end:2}]}:splitFixture);
   }else{
    requests.push('translation');
@@ -468,7 +468,7 @@ test('new imports use semantic boundaries, remain replaceable by later source re
   const snapshot=await rpc.call('snapshot');await rpc.call('saveSettings',{...snapshot.settings,apiBaseUrl:mock.base,chatModel:'boundary-fixture'});
   const file=join(suiteDir,'sentence-import.vtt');await writeFile(file,'WEBVTT\n\n00:00:00.000 --> 00:00:06.000\n'+unpunctuated.text);
   const result=await rpc.call('importCaptionFile',video.id,file);
-  assert.deepEqual(requests,['boundaries','translation']);assert.equal(result.captions.length,2);
+  assert.deepEqual(requests,['boundaries','review','translation']);assert.equal(result.captions.length,2);
   assert.ok(result.captions.every((c:Caption)=>c.source==='automatic'&&c.imported===true&&c.sentenceVersion===1&&c.translation===`译 ${c.text}`));
   assert.equal(rpc.events.filter(m=>m.event==='video').length,1);
   // Imported captions are not locked as per-row manual edits: a subsequent source repair can replace them cleanly.

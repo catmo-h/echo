@@ -115,6 +115,7 @@ def main():
     p.add_argument('--model-cache-dir', help='Writable cache for models not bundled with the app')
     p.add_argument('--start-at', type=float, default=0, help='Skip recognition before the published source boundary')
     p.add_argument('--duration-file', help='Private numeric source-duration metadata from the media downloader')
+    p.add_argument('--proofread', help='Path to private platform-word metadata for an absolute PCM range')
     p.add_argument('--check', action='store_true')
     args = p.parse_args()
     cache_dir = args.model_cache_dir or args.model_dir
@@ -122,11 +123,30 @@ def main():
     os.environ.setdefault('HF_HUB_DISABLE_TELEMETRY', '1')
     from faster_whisper import WhisperModel
     local_model = bundled_model_path(args.model, args.model_dir) or bundled_model_path(args.model, cache_dir)
+    # A bundled English verifier can handle short voices masked by music.
+    # Preserve custom model choices and the standard no-track ASR configuration.
+    if args.proofread and args.model in ('tiny.en', 'tiny') and args.language == 'en':
+        local_model = bundled_model_path('small.en', args.model_dir) or local_model
     emit(stage='model', message='正在加载本地语音模型' if local_model else '正在准备语音模型；首次使用需要下载')
     model = WhisperModel(local_model or args.model, device='cpu', compute_type='int8',
-                         download_root=cache_dir, cpu_threads=min(8, os.cpu_count() or 4))
+                         download_root=cache_dir, cpu_threads=min(4 if args.proofread else 8, os.cpu_count() or 4))
     if args.check:
         emit(stage='ready')
+        return
+    if args.proofread:
+        import runpy
+        import numpy as np
+        verify = runpy.run_path(str(Path(__file__).with_name('proofread.py')))['verify']
+        job = json.loads(Path(args.proofread).read_text())
+        start, end = job['start'], job['end']
+        if not 0 <= start < end or end - start > 300:
+            raise ValueError('Invalid acoustic window')
+        first = round(start * 16000)
+        audio = np.fromfile(args.input, dtype='<i2', offset=2 * first, count=round(end * 16000)-first)
+        if not len(audio):
+            raise ValueError('Missing PCM audio')
+        result = verify(model, audio.astype(np.float32)/32768.0, job['words'], start, args.language, job['manual'])
+        Path(args.output).write_text(json.dumps(result, ensure_ascii=False))
         return
     out, languages = [], {}
     if not math.isfinite(args.start_at) or args.start_at < 0:

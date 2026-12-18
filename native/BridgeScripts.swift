@@ -35,8 +35,8 @@ func appBridgeScript(origin: String) -> String {
         if (typeof callback !== 'function') throw new TypeError('事件回调必须是函数。');
         events.get(event).add(callback); return () => events.get(event).delete(callback);
       };
-      const bridge = {};
-      for (const method of ['snapshot', 'navigate', 'browserBack', 'setBrowserBounds', 'setViewMode', 'setFullscreen', 'setFullscreenCaption', 'player', 'prepareVideo', 'continueTranslation', 'cancelJob', 'saveVideo', 'saveSentence', 'removeSentence', 'saveSettings', 'importLocalProvider', 'detectLocalProvider', 'listModels', 'testTextModel', 'testSpeechModel', 'openModelSettings', 'exportModelProfiles', 'importModelProfiles', 'lookup', 'explain', 'translate', 'removeRecording', 'dependencies', 'mediaUpdate', 'importCaptions', 'listChromeProfiles', 'importChromeLogin', 'listSpeechVoices', 'speak', 'stopSpeech', 'organizeCaptions', 'rollbackCaptions', 'resyncCaptions', 'undoCaptionSync']) {
+      const bridge = { dictionaryAccent: "INITIAL_ACCENT" };
+      for (const method of ['snapshot', 'navigate', 'browserBack', 'setBrowserBounds', 'setViewMode', 'setFullscreen', 'setFullscreenCaption', 'player', 'prepareVideo', 'continueTranslation', 'cancelJob', 'saveVideo', 'saveSentence', 'removeSentence', 'saveSettings', 'importLocalProvider', 'detectLocalProvider', 'listModels', 'testTextModel', 'testSpeechModel', 'openModelSettings', 'exportModelProfiles', 'importModelProfiles', 'lookup', 'dictionaryPronunciations', 'setDictionaryAccent', 'explain', 'translate', 'removeRecording', 'dependencies', 'mediaUpdate', 'importCaptions', 'listChromeProfiles', 'importChromeLogin', 'listSpeechVoices', 'speak', 'stopSpeech', 'organizeCaptions', 'rollbackCaptions', 'resyncCaptions', 'undoCaptionSync']) {
         bridge[method] = (...args) => call(method, ...args);
       }
       bridge.saveRecording = (recording, bytes) => call('saveRecording', recording, Array.from(bytes));
@@ -44,7 +44,7 @@ func appBridgeScript(origin: String) -> String {
       bridge.onPlayer = subscribe('player'); bridge.onJob = subscribe('job'); bridge.onVideo = subscribe('video'); bridge.onSpeech = subscribe('speech'); bridge.onFullscreen = subscribe('fullscreen');
       Object.defineProperty(window, 'tingju', { value: Object.freeze(bridge), writable: false });
     })();
-    """#.replacingOccurrences(of: "ORIGIN", with: allowedOrigin)
+    """#.replacingOccurrences(of: "ORIGIN", with: allowedOrigin).replacingOccurrences(of:"INITIAL_ACCENT",with:UserDefaults.standard.string(forKey:"dictionaryAccent") == "uk" ? "uk" : "us")
 }
 
 let learningCSS = #"""

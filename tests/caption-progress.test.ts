@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,readdirSync,statSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,readdirSync,statSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -46,7 +46,8 @@ test('independent transcription credentials encrypt, restore and clear without e
 
 test('process interruption recovers caption checkpoints before commit and finalizes them after the state rename',()=>{
  for(const phase of ['before','after']){
-  const root=mkdtempSync(join(tmpdir(),'caption-transaction-crash-'));
+  mkdirSync(resolve('work'),{recursive:true});
+  const root=mkdtempSync(resolve('work','caption-transaction-crash-'));
   try{
    const store=new LocalStore(root),drafts=new CaptionDrafts(join(root,'caption-drafts'));
    const previous={...base,captionStatus:'ready' as const,captions:[{...base.captions[0],translation:'Previous Chinese'}]};
@@ -74,7 +75,8 @@ test('process interruption recovers caption checkpoints before commit and finali
 
 test('interrupted rollback never deletes recovery data until restored state is authoritative on disk',()=>{
  for(const phase of ['before','after']){
-  const root=mkdtempSync(join(tmpdir(),'caption-rollback-crash-'));
+  mkdirSync(resolve('work'),{recursive:true});
+  const root=mkdtempSync(resolve('work','caption-rollback-crash-'));
   try{
    const store=new LocalStore(root),drafts=new CaptionDrafts(join(root,'caption-drafts'));
    const previous={...base,captionStatus:'ready' as const,captions:[{...base.captions[0],translation:'Preserved original'}]};

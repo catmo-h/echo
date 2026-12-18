@@ -1,6 +1,6 @@
 {
   "name": "tingju",
-  "version": "0.3.12",
+  "version": "0.3.14",
   "private": true,
   "description": "YouTube 与 Bilibili 英语精听和练习桌面应用",
   "main": "dist/backend.cjs",

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readdir,writeFile,readFile,chmod} from 'node:fs/promises';
-import {watch} from 'node:fs';
+import {watchFile,unwatchFile} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {CaptionService,isCaptionURL,isBilibiliCaptionURL,normalizeCaptionCues,parseCaptionText,transcriptionEndpoint} from '../src/main/captions';
@@ -178,12 +178,11 @@ test('cancel stops the actual spawned media process, not just the progress displ
  const service=new CaptionService({workDir,mediaDir:path.join(root,'absent'),getSettings:()=>({...settings,ytDlpPath:tool,ffmpegPath:'/usr/bin/true',whisperPath:tool,whisperModel:path.join(root,'fixture-model')}),getTracks:async()=>[],onJob:j=>jobs.push(j),translate:async()=>''});
  // Listen before spawning, and publish readiness only after SIGTERM is handled.
  // A busy test suite may take more than two seconds to start both child processes.
- const watcher=watch(root);
+ // Stat polling avoids platform filesystem-event descriptor limits on fresh CI hosts.
  const ready=new Promise<number>((resolve,reject)=>{
-  watcher.on('change',(_event,filename)=>{
-   if(filename===path.basename(marker))readFile(marker,'utf8').then(text=>resolve(JSON.parse(text).pid)).catch(reject);
+  watchFile(marker,{interval:20},current=>{
+   if(current.size>0)readFile(marker,'utf8').then(text=>resolve(JSON.parse(text).pid)).catch(reject);
   });
-  watcher.once('error',reject);
  });
  const cancel=()=>service.cancel();t.signal.addEventListener('abort',cancel,{once:true});
  // Handle rejection immediately, including failures before the ready event.
@@ -199,7 +198,7 @@ test('cancel stops the actual spawned media process, not just the progress displ
   }
   assert.throws(()=>process.kill(pid,0));
   assert.equal(await readFile(stopped,'utf8'),'stopped');assert.equal(jobs.at(-1)?.status,'cancelled');
- }finally{service.cancel();await result;watcher.close();t.signal.removeEventListener('abort',cancel);await rm(root,{recursive:true,force:true});}
+ }finally{service.cancel();await result;unwatchFile(marker);t.signal.removeEventListener('abort',cancel);await rm(root,{recursive:true,force:true});}
 });
 
 test('downloader prefers original VTT captions, ignores external config and preserves source',async()=>{

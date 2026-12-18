@@ -18,7 +18,10 @@ data=$(/usr/bin/printenv TINGJU_DATA_DIR || true)
 if [[ -z "$data" ]]; then data="$HOME/Library/Application Support/听句"; fi
 destination="$data/media"
 if [[ -f "$destination/manifest.json" ]]; then
-  printf '%s\n' '媒体工具已安装。请重新打开 Echo。本地识别模型会在首次使用时下载。'
+  for worker in transcribe-local.py media-runtime.py proofread.py; do
+    /bin/cp "$resources/media-setup/$worker" "$destination/$worker"
+  done
+  printf '%s\n' '媒体工具已更新。请重新打开 Echo。本地识别模型会在首次使用时下载。'
   exit 0
 fi
 if [[ -e "$destination" || -L "$destination" ]]; then
@@ -47,4 +50,7 @@ printf '%s\n' '正在下载媒体工具。首次安装需要联网。'
   if(fs.existsSync(destination)) throw Error("媒体工具目录已存在，请重新打开 Echo。");
   fs.renameSync(prepared,destination);
 ' "$stage/media" "$destination"
-printf '%s\n' '媒体工具已安装。请重新打开 Echo。本地识别模型会在首次使用时下载。'
+for worker in transcribe-local.py media-runtime.py proofread.py; do
+    /bin/cp "$resources/media-setup/$worker" "$destination/$worker"
+  done
+  printf '%s\n' '媒体工具已更新。请重新打开 Echo。本地识别模型会在首次使用时下载。'

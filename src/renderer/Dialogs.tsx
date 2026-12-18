@@ -146,7 +146,7 @@ export function LanguageDialog({ mode, term, caption, context, speech, recording
   }, [mode, term, caption, context, attempt]);
   return <Dialog title={mode === 'lookup' ? '在这句话里' : '解释这句话'} onClose={onClose}>
     {mode==='lookup'&&<div className="pronunciation-heading"><h3 lang="en">{term}</h3></div>}
-    {mode==='lookup'&&<DictionaryAudio term={term} recording={recording} pauseVideo={pauseVideo}/>}
+    {mode==='lookup'&&<DictionaryAudio voices={speech?.voices} term={term} recording={recording} pauseVideo={pauseVideo}/>}
     {mode==='explain'&&speech&&<><div className="dialog-speech">{mode==='explain'&&<SpeakButton speech={speech} text={caption.text} label="朗读整句" disabled={recording}/>}<VoiceSelect speech={speech} disabled={recording}/></div>{speech.error&&<p className="inline-error" role="alert">{speech.error}<button className="text-button" onClick={()=>void speech.refreshVoices()}>重新读取声音</button></p>}</>}
     <blockquote className="context-quote" lang={captionLanguage(caption.text)}>{captionDisplayText(caption.text)}</blockquote>
     {!result && !error && <div className="dialog-loading"><Loader2 className="spin" size={20}/>正在结合上下文理解…</div>}
